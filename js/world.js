@@ -671,10 +671,11 @@ function fadeTrees(dt, blocks) {
 const VOLCANO = { x: 0, z: 0, top: V3(), lava: null, erupt: 0 };
 function buildVolcano() {
   const a = Math.random() * Math.PI * 2, far = ISLE_MID.r + 140, H = 42, R = 80, CR = 14;   // (far off, and low and wide: the user's call)
+  const first = scene.children.length;   // (built at 0, then all of it moved down to the sea: see the end)
   VOLCANO.x = ISLE_MID.x + Math.cos(a) * far; VOLCANO.z = ISLE_MID.z + Math.sin(a) * far;
   // its outline, bottom (under the sea) to the rim, then down into the crater
   const prof = [];
-  for (let i = 0; i <= 14; i++) { const t = i / 14; prof.push(new THREE.Vector2(CR + (R - CR) * Math.pow(1 - t, 1.6), -1 + (H + 1) * t)); }   // (from just under the sea: none of it showing through the water past its white surf)
+  for (let i = 0; i <= 14; i++) { const t = i / 14; prof.push(new THREE.Vector2(CR + (R - CR) * Math.pow(1 - t, 1.6), -3 + (H + 3) * t)); }   // (from just under the sea: none of it showing through the water past its white surf)
   prof.push(new THREE.Vector2(CR * 0.8, H - 3), new THREE.Vector2(CR * 0.55, H - 7), new THREE.Vector2(0.01, H - 7));
   const g = new THREE.LatheGeometry(prof.reverse(), 48), P0 = g.attributes.position, cl = [], c = new THREE.Color();
   const lo = col(0x8a8a8a), hi = col(0x666668), dark = col(0x3e3e40), green = col(0x7a8a72);   // (grey: the user's call)
@@ -744,7 +745,7 @@ function buildVolcano() {
   const fp = [], fi = [], NF = 96;
   for (let k = 0; k <= NF; k++) {
     const an = k / NF * Math.PI * 2, kk = 1 + 0.07 * Math.sin(an * 7) + 0.04 * Math.sin(an * 17) + 0.05 * Math.sin(an * 3 + 1);
-    const r0 = (CR + (R - CR) * Math.pow(1 - 1 / (H + 1), 1.6)) * kk;
+    const r0 = (CR + (R - CR) * Math.pow(1 - 3 / (H + 3), 1.6)) * kk;
     fp.push(VOLCANO.x + Math.cos(an) * (r0 - 1), 0.15, VOLCANO.z + Math.sin(an) * (r0 - 1), VOLCANO.x + Math.cos(an) * (r0 + 3.5), 0.15, VOLCANO.z + Math.sin(an) * (r0 + 3.5));
     if (k) { const A = k * 2 - 2; fi.push(A, A + 2, A + 1, A + 1, A + 2, A + 3); }
   }
@@ -753,6 +754,9 @@ function buildVolcano() {
   // (steam vents on its sides: little white puffs, see updateWorld)
   VOLCANO.vents = [];
   for (let n = 0; n < 3; n++) { const p = onIt(rand(CR + 10, R * 0.55), rand(0, 6.28)); if (p) VOLCANO.vents.push(p); }
+  // (it was built with the sea at 0: down to where the sea really is, its foot in the water)
+  for (const o of scene.children.slice(first)) o.position.y += SEA.base;
+  VOLCANO.top.y += SEA.base; for (const v of VOLCANO.vents) v.y += SEA.base;
 }
 function updateWorld(dt) {
   // the volcano, far out at sea: smoking a little, its lava glowing (much more when it erupts: see
