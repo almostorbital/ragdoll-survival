@@ -124,14 +124,17 @@ function stepProps() {
     // that way: see gadgets.js)
     const th = pr.thrust > 0 ? THRUST / pr.mass : 0, st = pr.group ? pr.group.steer : null;
     const ax = th ? pr.ay : _pz, ex = ax.x * th + (st ? st.x : 0), ey = ax.y * th, ez = ax.z * th + (st ? st.z : 0);
-    const air = pr.group ? 0.996 : 0.999;   // (something flying: a bit of air drag, so it doesn't go on faster and faster)
+    const bal = pr.scrap && pr.scrap.gadget === 'balloon' && !pr.gone;
+    const air = bal && !pr.group ? 0.985 : pr.group ? 0.996 : 0.999;
+    const lift = bal ? BAL_LIFT / pr.mass : 0;   // (a balloon: it pulls up, see gadgets.js)   // (something flying: a bit of air drag, so it doesn't go on faster and faster)
     for (let i = 0; i < pr.pts.length; i++) {
       const p = pr.pts[i], q = pr.prev[i];
       const vx = (p.x - q.x) * air, vy = (p.y - q.y) * air, vz = (p.z - q.z) * air;
       _pe.set(vx / H, vy / H, vz / H); envAccel(p, _pe, 0, _pa);
       q.copy(p);
-      p.x += vx + (_pa.x * heavy + ex) * h2; p.y += vy + (_pa.y * heavy - G + ey) * h2; p.z += vz + (_pa.z * heavy + ez) * h2;
+      p.x += vx + (_pa.x * heavy + ex) * h2; p.y += vy + (_pa.y * heavy - G + ey + lift) * h2; p.z += vz + (_pa.z * heavy + ez) * h2;
     }
+    if (bal && !pr.group) for (let i = 0; i < 8; i++) { const q = pr.prev[i], p = pr.pts[i]; if (p.y - q.y > BAL_UP * 1.3 * H) q.y = p.y - BAL_UP * 1.3 * H; }   // (a balloon on its own: drifting up)
     if (pr.type === 'box') {
       stickBox(pr, 3);
       for (let i = 0; i < 8; i++) collideWorld(pr.pts[i], pr.prev[i], 0.01, pr.bounce, pr.fric);
@@ -142,7 +145,7 @@ function stepProps() {
     if (!pr.scrap && (pr.c.y < -40 || islandD(pr.c.x, pr.c.z) > 8)) respawnProp(pr);   // (off the island, out to sea. Scrap sinks: see scrapInSea)
     if (pr.group) continue;   // (something flying: it sleeps all together, see stepGroups)
     // nearly still for a moment: go to sleep
-    pr.calm = propSpeed(pr) < 0.25 && !pr.held && !(pr.thrust > 0) ? (pr.calm || 0) + H : 0;
+    pr.calm = propSpeed(pr) < 0.25 && !pr.held && !(pr.thrust > 0) && !bal ? (pr.calm || 0) + H : 0;
     if (pr.calm > 0.5) { pr.sleep = true; pr.prev.forEach((q, i) => q.copy(pr.pts[i])); }
   }
   // props bump into each other

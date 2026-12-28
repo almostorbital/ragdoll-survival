@@ -8,6 +8,12 @@
 //             it, breaks free of the ground and flies off as one. On its own, it just shoots off.
 //   BUTTON    weld it somewhere. Press it (E, or step on it) and it sets off every bomb and thruster welded to
 //             the same thing it is (or lying close by). Traps!
+//   FAN       switch it on (E, a button, or left click while you hold it). Welded down, it blows: stand in its
+//             wind and you're blown up into the air (and loose scrap with you). Hold one that's on and it flies
+//             you the way you're looking, for as long as its battery lasts (it charges up again when it's off).
+//   BALLOON   lifts. Hold one and you float: big slow jumps, gentle landings. Weld enough of them to something
+//             (two lift a plank, more for something heavier) and the whole thing floats gently off. Let go of one and it drifts
+//             away up into the sky. Anything hits it: POP.
 //   SEAT      sit on it (E). Sitting on something that flies, you fly with it: E sets off its thrusters (and
 //             bombs...), WASD steers while it's flying, and the seat keeps it the right way up. Space: get up.
 // A thing that's flying is a GROUP: its pieces, held rigidly in the shape they were built in (each step the
@@ -20,6 +26,9 @@ const THRUST_T = 6;      // (how long it burns for, each time it's set off)
 const BOMB_R = 6.5;      // (how far a bomb's blast reaches)
 const FUSE_T = 3;
 const GROUPS = [];
+const BAL_LIFT = 1.15 * 18;   // (a balloon's pull up: holds up its own weight, and 1 more: two lift a plank)
+const BAL_UP = 2.6;          // (and it rises gently: never faster than this)
+const FAN_REACH = 9, FAN_W = 1.5, FAN_BATT = 9;   // (how far a fan blows, how wide; how long it flies you)
 
 // ---------------------------------------------------------------- how they look
 function gadgetMesh(K) {
@@ -40,6 +49,21 @@ function gadgetMesh(K) {
     add(new THREE.BoxGeometry(0.7, 0.2, 0.7), 0x3a7fd0, 0, -0.125, 0);
     add(new THREE.BoxGeometry(0.62, 0.06, 0.6), 0x5aa0ee, 0, 0.0, -0.02, 0.015);   // (the cushion)
     add(new THREE.BoxGeometry(0.7, 0.42, 0.1), 0x3a7fd0, 0, 0.0, 0.3);              // (the back)
+  } else if (K.gadget === 'fan') {
+    add(new THREE.CylinderGeometry(0.4, 0.4, 0.12, 20, 1, true), 0x3aa0d8, 0, 0.08, 0, 0.02);   // (its ring)
+    add(new THREE.CylinderGeometry(0.36, 0.4, 0.18, 20), 0x2a6a9a, 0, -0.11, 0);               // (the motor housing)
+    add(new THREE.CylinderGeometry(0.08, 0.08, 0.1, 10), 0xe8e8ee, 0, 0.06, 0);
+    const blades = new THREE.Group(); blades.position.y = 0.08;
+    for (let i = 0; i < 4; i++) { const b = outline(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.02, 0.12), toonM({ color: col(0xf2f2f2) })), 0.012); b.position.x = 0.19; const arm = new THREE.Group(); arm.rotation.y = i * Math.PI / 2; b.rotation.x = 0.35; arm.add(b); blades.add(arm); }
+    g.add(blades); g.userData.blades = blades;
+    // (the grille on top: it blows out of here)
+    const gr = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.012, 4, 20).rotateX(Math.PI / 2), toonM({ color: col(0xd8d8de) })); gr.position.y = 0.15; g.add(gr);
+  } else if (K.gadget === 'balloon') {
+    const hue = [0xe84a6a, 0xf2c83a, 0x4ab0f0, 0x6ad04a, 0xb06af0][Math.floor(Math.random() * 5)];
+    const ball = add(new THREE.SphereGeometry(0.38, 18, 14), hue, 0, 0.1, 0, 0.02); ball.scale.y = 1.15;
+    add(new THREE.SphereGeometry(0.07, 8, 6), 0xffffff, -0.13, 0.25, 0.25, 0);                   // (a shine)
+    add(new THREE.ConeGeometry(0.06, 0.09, 8), hue, 0, -0.35, 0, 0.01);                         // (the knot)
+    add(new THREE.CylinderGeometry(0.008, 0.008, 0.12, 4), 0xeeeeee, 0, -0.44, 0, 0);          // (a bit of string)
   } else if (K.gadget === 'button') {
     add(new THREE.BoxGeometry(0.45, 0.1, 0.45), 0x5a5a64, 0, -0.05, 0);
     g.userData.cap = add(new THREE.CylinderGeometry(0.15, 0.16, 0.1, 16), 0xe03030, 0, 0.05, 0); g.userData.cap.userData.y0 = 0.05;
@@ -109,6 +133,8 @@ function stepGroups() {
     if (G.pieces.some(pr => !pr.sleep)) for (const pr of G.pieces) if (pr.sleep) { pr.sleep = false; pr.calm = 0; }
     if (G.pieces[0].sleep) continue;
     matchShape(G);
+    // (held up by balloons, nothing firing: it rises gently, never shooting up)
+    if (G.pieces.some(pr => pr.gadget === 'balloon') && !G.pieces.some(pr => pr.thrust > 0)) for (const pr of G.pieces) for (let i = 0; i < 8; i++) { const q = pr.prev[i], p = pr.pts[i]; if (p.y - q.y > BAL_UP * H) q.y = p.y - BAL_UP * H; }
     for (const pr of G.pieces) { for (let i = 0; i < 8; i++) collideWorld(pr.pts[i], pr.prev[i], 0.01, pr.bounce, pr.fric); boxFrame(pr); }
     // (all of it nearly still for a moment, and nothing firing: it settles, and sleeps)
     let v = 0;
@@ -161,7 +187,10 @@ function trigger(src, mine) {
   if (mine && NET.on) netSend({ t: 'trig', i: props.indexOf(src) });
   if (src.gadget === 'button') pressButton(src);
   const joined = joinedTo(src), set = new Set(joined);
-  for (const pr of props) if (pr.scrap && pr.scrap.gadget && !pr.gone && !set.has(pr) && pr.c.distanceTo(src.c) < 2.5 && (pr.scrap.gadget === 'bomb' || pr.scrap.gadget === 'thruster')) set.add(pr);
+  for (const pr of props) if (pr.scrap && pr.scrap.gadget && !pr.gone && !set.has(pr) && pr.c.distanceTo(src.c) < 2.5 && (pr.scrap.gadget === 'bomb' || pr.scrap.gadget === 'thruster' || pr.scrap.gadget === 'fan')) set.add(pr);
+  // (fans: switched on, or off)
+  const fans = [...set].filter(pr => pr.scrap.gadget === 'fan' && !pr.gone);
+  if (fans.length) { const on = !fans.some(f => f.on); for (const f of fans) { f.on = on; if (f.batt == null) f.batt = FAN_BATT; } sfx('thing', 'ground', src.c); }
   let bombs = 0;
   for (const pr of set) if (pr.scrap.gadget === 'bomb') lightFuse(pr, 0.25 + 0.12 * bombs++, false);
   const rockets = [...set].filter(pr => pr.scrap.gadget === 'thruster' && !pr.gone);
@@ -256,6 +285,27 @@ function updateGadgets(dt) {
       if ((pr.hissT = (pr.hissT || 0) - dt) < 0) { pr.hissT = 0.45; sfx('fuse', pr.c); }
       for (const o of props) if (woody(o) && !o.group && o.c.distanceTo(noz) < 0.7) ignite(o);   // (the flame sets things alight)
       if (ME.alive && hip().distanceTo(noz) < 0.9) hurt(20 * dt, 'a rocket');
+    } else if (G === 'fan') {
+      if (pr.batt == null) pr.batt = FAN_BATT;
+      const flying = pr.on && pr === CARRY.pr;
+      if (flying) { pr.batt -= dt; if (pr.batt <= 0) { pr.batt = 0; pr.on = false; sfx('thing', 'ground', pr.c); } }
+      else if (!pr.on || pr !== CARRY.pr) pr.batt = Math.min(FAN_BATT, pr.batt + dt * 0.8);
+      const bl = pr.mesh.userData.blades; if (bl) { pr.spin = (pr.spin || 0) + ((pr.on ? 28 : 0) - (pr.spin || 0)) * Math.min(1, dt * 3); bl.rotation.y += pr.spin * dt; }
+      if (!pr.on) continue;
+      if ((pr.hissT = (pr.hissT || 0) - dt) < 0) { pr.hissT = 0.5; if (hip().distanceTo(pr.c) < 20) sfx('fuse', pr.c); }
+      // (wind streaks out of it)
+      if (Math.random() < dt * 25) { const o = V3(rand(-1, 1), 0, rand(-1, 1)).multiplyScalar(0.3).applyQuaternion(pr.mesh.quaternion); fxPart('smoke', pr.c.clone().add(o).addScaledVector(pr.ay, 0.3), { life: 0.45, s0: 0.12, s1: 0.35, vel: pr.ay.clone().multiplyScalar(flying ? -10 : 12), drag: 1, spin: 0, color: 0xffffff, c1: 0xeaf6ff, fade: true }); }
+      if (flying) continue;
+      // (it blows loose things along its wind)
+      for (const o of props) {
+        if (o === pr || o.gone || o.held || o.nailed || o.group || o.mass > 3 || o.type !== 'box') continue;
+        const k = fanWind(pr, o.c); if (!k) continue;
+        if (o.sleep) wake(o);
+        const dv = FAN_PUSH * k / Math.max(0.6, o.mass) * dt * H;
+        for (let i = 0; i < 8; i++) o.prev[i].addScaledVector(pr.ay, -dv);
+      }
+    } else if (G === 'balloon') {
+      if (!pr.sleep && !pr.held && (pr.c.y > 60 || (!pr.group && pr.c.y > 30 && Math.random() < dt * 0.3))) popBalloon(pr, false);   // (drifted off up into the sky)
     } else if (G === 'button') {
       if (pr.pressT > 0) pr.pressT -= dt;
       const cap = pr.mesh.userData.cap; if (cap) cap.position.y = cap.userData.y0 - (pr.pressT > 0 ? 0.06 : 0);
@@ -330,3 +380,62 @@ function seatPose(goal) {
 function netTrig(m) { const pr = props[m.i]; if (pr) trigger(pr, false); }
 function netFuse(m) { const pr = props[m.i]; if (pr) lightFuse(pr, m.f, false); }
 function netBoom(m) { const pr = props[m.i]; if (pr) explode(pr, V3(m.x, m.y, m.z), false); }
+
+// ---------------------------------------------------------------- fans and balloons
+const FAN_PUSH = 34;
+// how strongly a fan's wind blows at p (0: not in it). Its wind goes straight out of its top, along its ay
+const _fw = V3();
+function fanWind(pr, p) {
+  _fw.subVectors(p, pr.c); const along = _fw.dot(pr.ay);
+  if (along < 0.1 || along > FAN_REACH) return 0;
+  const side = _fw.addScaledVector(pr.ay, -along).length();
+  if (side > FAN_W) return 0;
+  return (1 - along / FAN_REACH * 0.6) * (1 - side / FAN_W * 0.5);
+}
+// you: blown by a fan that's on; flown by one you're holding; held up by a balloon you're holding
+const _fl = V3();
+function gadgetLift(dt) {
+  if (P.seat || !ME.alive || body.limp) return;
+  const C = CARRY.pr;
+  if (C && C.gadget === 'fan' && C.on && C.batt > 0) {
+    // (flying: it takes you the way you're looking, up and down too. Gravity's off)
+    _fl.subVectors(cam.target, camera.position).normalize();
+    if (_fl.y > -0.2) _fl.y += 0.25;   // (a little lift, so looking straight ahead you hold your height)
+    _fl.normalize().multiplyScalar(8.5);
+    P.vel.y += G * dt; P.onGround = false;
+    P.vel.lerp(_fl, 1 - Math.exp(-3 * dt));
+    return;
+  }
+  if (C && C.gadget === 'balloon') {
+    // (floating: most of your weight held up, and you come down gently)
+    if (!P.onGround) { P.vel.y += G * 0.72 * dt; if (P.vel.y < -3) P.vel.y += (-3 - P.vel.y) * Math.min(1, dt * 4); }
+  }
+  // (blown up off the ground by a fan's wind: hold yourself in it and you hover, or go up and up)
+  for (const pr of props) {
+    if (pr.gadget !== 'fan' || !pr.on || pr.gone || pr === C) continue;
+    const k = fanWind(pr, hip()); if (!k) continue;
+    if (pr.ay.y > 0.4 && P.onGround) { P.onGround = false; P.vel.y = Math.max(P.vel.y, 3); }
+    P.vel.addScaledVector(pr.ay, FAN_PUSH * k * dt);
+    if (P.vel.y > 11) P.vel.y = 11;
+    P.airT = 0;   // (blown about, you don't count as falling)
+  }
+}
+// a balloon's popped (mine: tell everyone)
+function popBalloon(pr, mine) {
+  if (pr.gone) return;
+  const at = pr.c.clone(), col0 = pr.mesh.children[0] && pr.mesh.children[0].material ? pr.mesh.children[0].material.color.getHex() : 0xe84a6a;
+  if (mine && NET.on) netSend({ t: 'pop', i: props.indexOf(pr) });
+  vanish(pr);
+  for (let i = 0; i < 10; i++) fxPart('chunk', at, { life: 0.5, vel: V3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize().multiplyScalar(rand(3, 6)), grav: 6, s0: 0.25, s1: 0.1, color: col0 });
+  sfx('thing', 'ground', at); sfx('tick');
+}
+function netPop(m) { const pr = props[m.i]; if (pr) popBalloon(pr, false); }
+// welded: enough balloons on the thing, more lift than all its weight, and it floats off as one (not with
+// the base on it, that's set in the ground)
+function balloonsLift(pr) {
+  const all = joinedTo(pr);
+  if (!all.some(o => o.gadget === 'balloon') || all.some(o => o.scrap && o.scrap.fixed)) return;
+  let lift = 0, weight = 0;
+  for (const o of all) { weight += o.mass * G; if (o.gadget === 'balloon') lift += BAL_LIFT; }
+  if (lift > weight * 1.05) { formGroup(all, NET.on ? 'them' : ME.id); sfx('launch', pr.c); }
+}

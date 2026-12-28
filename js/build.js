@@ -35,6 +35,8 @@ const SCRAP_KINDS = [
   // them, at half the model's size. seatY, seatZ: where you sit, from the middle of the box)
   { name: 'chair', model: 'wooden chair', turn: -Math.PI / 2, scale: 0.5, w: 0.75, h: 0.99, d: 0.71, seatY: 0.045, seatZ: 0.08, mass: 3, color: 0x8a5a32, n: 3, gadget: 'seat', hp: 200 },
   { name: 'bench', model: 'wooden bench', turn: -Math.PI / 2, scale: 0.5, w: 1.74, h: 0.99, d: 0.71, seatY: 0.045, seatZ: 0.08, mass: 5, color: 0x8a5a32, n: 2, gadget: 'seat', hp: 260 },
+  { name: 'fan', w: 0.8, h: 0.4, d: 0.8, mass: 1.2, color: 0x3aa0d8, n: 5, metal: true, gadget: 'fan', hp: 200 },   // (blows: see gadgets.js)
+  { name: 'balloon', w: 0.8, h: 1.0, d: 0.8, mass: 0.15, color: 0xe84a6a, n: 10, gadget: 'balloon', hp: 1 },   // (lifts: see gadgets.js)
   { name: 'button', model: 'button', w: 0.61, h: 0.36, d: 0.61, mass: 0.6, color: 0xe03030, n: 4, metal: true, gadget: 'button', hp: 200 },
 ];
 const BURN_T = 14, TREE_BURN_T = 16;
@@ -310,6 +312,7 @@ function nail(pr, mine, force) {
   for (const o of T.pieces) (o.links || (o.links = new Set())).add(pr);
   for (let i = 0; i < 8; i++) pr.prev[i].copy(pr.pts[i]);
   sfx('thing', 'tree', pr.c); setTimeout(() => sfx('thing', 'tree', pr.c), 110);
+  balloonsLift(pr);   // (enough balloons on it, and the whole thing floats off: see gadgets.js)
   for (let i = 0; i < 6; i++) fxPart('ember', pr.c, { life: 0.3, vel: V3(rand(-1, 1), rand(0.5, 1.5), rand(-1, 1)).normalize().multiplyScalar(4), grav: 14, s0: 0.5, s1: 0.1, color: 0xfff0a0 });   // (sparks)
   if (mine && NET.on) netSend({ t: 'nail', i: props.indexOf(pr), p: pr.pts.flatMap(q => [r3(q.x), r3(q.y), r3(q.z)]) });
   return true;
@@ -351,6 +354,7 @@ function batter(pr, dmg, v) {
   if (Math.random() < 0.5) fxPart('chunk', pr.c, { life: 0.5, vel: V3(rand(-1, 1), rand(1, 2), rand(-1, 1)).multiplyScalar(3), grav: 14, s0: 0.5, s1: 0.2, color: pr.scrap ? pr.scrap.color : 0x888888 });
   if (NET.on && !isHost()) return;
   if (pr.gadget === 'bomb') { lightFuse(pr, 0.3 + Math.random() * 0.3, true); return; }   // (a bomb: it goes off)
+  if (pr.gadget === 'balloon') { popBalloon(pr, true); return; }
   if (pr.hp == null) pr.hp = pieceHP(pr);
   pr.hp -= dmg;
   const m = ownMat(pr); if (m && !(pr.fire > 0)) m.color.copy(pr.baseCol).lerp(DENT, 0.65 * clamp(1 - pr.hp / pieceHP(pr), 0, 1));   // (darker, more battered)
@@ -446,6 +450,11 @@ function updateBuild(dt) {
       if (hit('punch') && !(pr.fuse > 0)) lightFuse(pr, FUSE_T, true);
     }
     if (pr.gadget === 'thruster') keys = 'it pushes the way the yellow arrow points · ' + keys;
+    if (pr.gadget === 'fan') {
+      keys = `${keyName(BINDS.punch[0])}: ${pr.on ? 'switch it off' : 'switch it on: it flies you where you look'} · ` + keys;
+      if (hit('punch')) trigger(pr, true);
+    }
+    if (pr.gadget === 'balloon') keys = 'it holds you up: jump! · let go and it floats away · ' + keys;
     P.hint = BUILD.failT > 0 ? 'It has to touch the ground, a boulder, or something welded!' : BUILD.canWeld ? `${keyName(BINDS.build[0])}: weld it · ${keys}` : `Put it against something to weld it · ${keys}`;
     if (hit('build')) {
       if (nail(pr, true)) P.regrab = true;
@@ -465,15 +474,15 @@ function updateBuild(dt) {
   if (!holding() && ((BUILD.pryT -= dt) < 0 || hit('build'))) {
     BUILD.pryT = 0.15; BUILD.pry = null;
     const a = aimAt(null, 4), it = a && a[2];
-    if (it && !(it.scrap && it.scrap.fixed) && (it.nailed || it.group || it.gadget === 'seat' || it.gadget === 'button') && it.c.distanceTo(chest) < 3.2) BUILD.pry = it;
+    if (it && !(it.scrap && it.scrap.fixed) && (it.nailed || it.group || it.gadget === 'seat' || it.gadget === 'button' || (it.gadget === 'fan' && it.sleep)) && it.c.distanceTo(chest) < 3.2) BUILD.pry = it;
   }
   const it = !holding() && BUILD.pry;
   if (it && !it.gone && it.c.distanceTo(chest) < 3.2) {
-    const g = it.gadget, what = g === 'seat' ? 'sit down' : g === 'button' ? 'press it' : (it.nailed || it.group) ? 'pry it off' : null;
+    const g = it.gadget, what = g === 'seat' ? 'sit down' : g === 'button' ? 'press it' : g === 'fan' ? (it.on ? 'switch it off' : 'switch it on') : (it.nailed || it.group) ? 'pry it off' : null;
     if (what && (!P.hint || P.hint.startsWith('Hold'))) P.hint = `${keyName(BINDS.build[0])}: ${what}`;
     if (what && hit('build')) {
       if (g === 'seat') sitDown(it);
-      else if (g === 'button') trigger(it, true);
+      else if (g === 'button' || g === 'fan') trigger(it, true);
       else { unnail(it, true); sfx('thing', 'tree', it.c); }
     }
   }

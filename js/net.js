@@ -198,6 +198,7 @@ function netMessage(m) {
     p.alive = false;
     if (m.c && m.c !== 'late') banner(`${p.name || 'SOMEONE'} IS OUT${m.c ? ' (' + m.c.toUpperCase() + ')' : ''}`, 'bad');
   } else if (m.t === 'nail') netNail(m);
+  else if (m.t === 'pop') netPop(m);
   else if (m.t === 'unnail') netUnnail(m);
   else if (m.t === 'trig') netTrig(m);
   else if (m.t === 'fuse') netFuse(m);

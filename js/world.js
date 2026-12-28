@@ -423,23 +423,25 @@ function terrainHFull(x, z, noMesas) {   // (noMesas: the ground under the plate
   // flat by the edge, and where you start
   const e = -islandD(x, z), beach = beachDrop(e);
   const fade = smooth(BEACH - 1, BEACH + 4, e) * smooth(2.5, 6, Math.hypot(x, z - 5));
-  if (fade <= 0) return beach;
   let h = 0;
   for (const H of HILLS) { const dx = x - H.x, dz = z - H.z; h += H.h * Math.exp(-(dx * dx + dz * dz) / (2 * H.s * H.s)); }
-  // (raised plateaus with rock cliffs round them: a lumpy outline, and a steep drop)
-  if (!noMesas) for (const M of MESAS) {
-    const dx = x - M.x, dz = z - M.z, r = Math.hypot(dx, dz);
-    if (r > M.r * 1.35 + 1) continue;
-    const edge = mesaEdge(M, Math.atan2(dz, dx));
-    h += M.h * smooth(0.3, -0.3, r - edge) + M.h * 0.08 * smooth(-0.5, -edge, r - edge);   // (a sheer drop: you can't walk up it)
-  }
   for (const Rg of RIDGES) {
     // (distance to the ridge's line, tapering off at its ends)
     const t = clamp(((x - Rg.x0) * Rg.dx + (z - Rg.z0) * Rg.dz) / Rg.len2, 0, 1);
     const px = Rg.x0 + Rg.dx * t - x, pz = Rg.z0 + Rg.dz * t - z, end = Math.sin(t * Math.PI);
     h += Rg.h * (0.35 + 0.65 * end) * Math.exp(-(px * px + pz * pz) / (2 * Rg.s * Rg.s));
   }
-  return h * fade + beach;
+  let g = fade > 0 ? h * fade + beach : beach;
+  // (raised plateaus with rock cliffs round them: a lumpy outline, a sheer drop, and a top that's dead flat, its
+  // height fixed from the ground at its middle, so it doesn't tilt with the land near the shore)
+  if (!noMesas) for (const M of MESAS) {
+    const dx = x - M.x, dz = z - M.z, r = Math.hypot(dx, dz);
+    if (r > M.r * 1.35 + 1) continue;
+    const edge = mesaEdge(M, Math.atan2(dz, dx));
+    if (M.top == null) M.top = terrainHFull(M.x, M.z, true) + M.h;
+    g += Math.max(0, M.top - g) * smooth(0.3, -0.3, r - edge);   // (you can't walk up it)
+  }
+  return g;
 }
 // how far out a plateau's cliff is, at angle a round it (a lumpy outline)
 const mesaEdge = (M, a) => M.r * (1 + 0.16 * Math.sin(3 * a + M.p1) + 0.09 * Math.sin(5 * a + M.p2) + 0.05 * Math.sin(9 * a + M.p1));
@@ -465,7 +467,7 @@ function planTerrain() {
     // (as big as fits: on the smaller island it shrinks a little if it has to, so there's always one)
     const r = rand(7.5, 9) * (1 - 0.35 * tries / 2000), p = islandSpot(-r - 2); if (!p) continue;
     const [x, z] = p;
-    if (edge(x, z) < r * 1.2 + 2 || Math.hypot(x, z - 5) < r * 1.35 + 3.5) continue;
+    if (edge(x, z) < r * 1.32 + BEACH + 1.5 || Math.hypot(x, z - 5) < r * 1.35 + 3.5) continue;   // (clear of the beach all round)
     if (MESAS.some(M => Math.hypot(M.x - x, M.z - z) < M.r + r + 4)) continue;
     MESAS.push({ x, z, r, h: rand(6, 7.5), p1: rand(0, 7), p2: rand(0, 7) });
   }
@@ -687,8 +689,6 @@ function buildVolcano() {
     // (a jagged rim: teeth of rock round the crater, one side broken lower)
     if (y > H - 4 && r > CR * 0.7) P0.setY(i, y + 2.2 * Math.sin(an * 5 + 0.7) * Math.sin(an * 11) + 1.4 * Math.sin(an * 23) - 3 * smooth(0.8, 0, Math.abs(Math.sin((an - 1.2) / 2))));
     c.copy(lo).lerp(hi, clamp(y / H, 0, 1)); if (y < 12) c.lerp(green, 0.45 * (1 - clamp(y / 12, 0, 1))); if (y > H - 8) c.lerp(dark, 0.7);
-    // (darker gullies down its sides, and bands of old lava)
-    c.multiplyScalar(1 - 0.22 * smooth(0.55, 0.95, Math.sin(an * 13 + Math.sin(y * 0.15) * 1.5)) - 0.1 * smooth(0.6, 1, Math.sin(y * 0.35 + an * 2)));
     cl.push(c.r, c.g, c.b);
   }
   g.computeVertexNormals();
@@ -712,8 +712,8 @@ function buildVolcano() {
   const onIt = (r, an) => { ray.set(V3(VOLCANO.x + Math.cos(an) * r, 200, VOLCANO.z + Math.sin(an) * r), down); const h = ray.intersectObject(m)[0]; return h ? h.point : null; };
   // (rivers of lava, down its sides from the rim: they glow through the mist, much brighter when it erupts)
   VOLCANO.rivers = [];
-  for (let n = 0; n < 6; n++) {
-    let an = n / 6 * 6.28 + rand(-0.4, 0.4); const pos = [], w0 = rand(1.6, 2.6), len = rand(0.45, 0.75), wig = rand(-1, 1);
+  for (let n = 0; n < 3; n++) {   // (just a few: kept simple, the user's call)
+    let an = n / 3 * 6.28 + rand(-0.6, 0.6); const pos = [], w0 = rand(1.6, 2.6), len = rand(0.45, 0.75), wig = rand(-1, 1);
     const pts = [];
     for (let t = 0; t <= 1.0001; t += 1 / 24) {
       const r = CR + 2 + (R - CR) * len * t; an += 0.025 * Math.sin(t * 9 + wig * 4) + 0.01 * wig;
@@ -730,17 +730,6 @@ function buildVolcano() {
     const rv = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ color: 0xff7a2a, fog: false, side: THREE.DoubleSide, transparent: true, opacity: 0.75, depthWrite: false }));
     scene.add(rv); VOLCANO.rivers.push(rv);
   }
-  // (rocks: big lumps on its slopes, and a few out in the sea round its foot)
-  const rocks = new THREE.Group();
-  for (let n = 0; n < 26; n++) {
-    const sea = n > 17, r = sea ? rand(R * 0.85, R * 1.15) : rand(CR + 6, R * 0.8), an = rand(0, 6.28);
-    const p = sea ? V3(VOLCANO.x + Math.cos(an) * r, -0.5, VOLCANO.z + Math.sin(an) * r) : onIt(r, an); if (!p) continue;
-    const s = sea ? rand(2, 4.5) : rand(2.5, 5.5);
-    const rk = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), new THREE.MeshBasicMaterial({ color: hz(n % 3 ? 0x5a5a5c : 0x48484a, sea ? 0.55 : 0.62), fog: false }));
-    rk.position.copy(p); rk.scale.set(rand(0.8, 1.3), rand(0.5, 0.9), rand(0.8, 1.3)); rk.rotation.set(rand(0, 3), rand(0, 3), rand(0, 3));
-    rocks.add(rk);
-  }
-  scene.add(rocks);
   // (white water, where the sea breaks round its foot)
   const fp = [], fi = [], NF = 96;
   for (let k = 0; k <= NF; k++) {
@@ -751,12 +740,9 @@ function buildVolcano() {
   }
   const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3)); fg.setIndex(fi);
   scene.add(new THREE.Mesh(fg, new THREE.MeshBasicMaterial({ color: hz(0xffffff, 0.3), fog: false, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false })));
-  // (steam vents on its sides: little white puffs, see updateWorld)
-  VOLCANO.vents = [];
-  for (let n = 0; n < 3; n++) { const p = onIt(rand(CR + 10, R * 0.55), rand(0, 6.28)); if (p) VOLCANO.vents.push(p); }
   // (it was built with the sea at 0: down to where the sea really is, its foot in the water)
   for (const o of scene.children.slice(first)) o.position.y += SEA.base;
-  VOLCANO.top.y += SEA.base; for (const v of VOLCANO.vents) v.y += SEA.base;
+  VOLCANO.top.y += SEA.base;
 }
 function updateWorld(dt) {
   // the volcano, far out at sea: smoking a little, its lava glowing (much more when it erupts: see
@@ -765,7 +751,6 @@ function updateWorld(dt) {
     const hot = VOLCANO.erupt || 0;
     VOLCANO.lava.material.color.setRGB(1, 0.35 + 0.15 * Math.sin(performance.now() * 0.003) + 0.3 * hot, 0.08 + 0.2 * hot);
     for (const rv of VOLCANO.rivers) { rv.material.opacity = 0.55 + 0.4 * hot + 0.08 * Math.sin(performance.now() * 0.002 + rv.id); rv.material.color.setRGB(1, 0.42 + 0.25 * hot, 0.12 + 0.15 * hot); }
-    for (const v of VOLCANO.vents) if (Math.random() < dt * 0.8) fxPart('smoke', v.clone().add(V3(0, 1, 0)), { nofog: true, life: rand(4, 6), s0: rand(2, 3), s1: rand(7, 10), vel: V3(rand(-0.5, 0.5) + 1, rand(2, 4), rand(-0.5, 0.5)), drag: 0.15, spin: 0, color: 0xe8ecf0, c1: 0xd0d6dc, fade: true });
     if (Math.random() < dt * (1.2 + hot * 8)) fxPart('smoke', VOLCANO.top.clone().add(V3(rand(-4, 4), 2, rand(-4, 4))), { nofog: true, life: rand(8, 12), s0: rand(6, 10), s1: rand(20, 30), vel: V3(rand(-1, 1) + 1.5, rand(4, 7) * (1 + hot), rand(-1, 1)), drag: 0.1, spin: 0, color: hot ? 0x2a2422 : 0x6a625a, c1: 0xb0aaa2, fade: true });
   }
   for (const c of clouds) {

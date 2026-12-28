@@ -80,6 +80,7 @@ function updatePlayer(dt) {
 
   // move, then don't go through walls
   if (!P.onGround && !P.swim) P.vel.y -= G * dt;
+  gadgetLift(dt);   // (a fan blowing you, or holding one; holding a balloon: see gadgets.js)
   const ox = P.pos.x, oz = P.pos.z;
   P.pos.addScaledVector(P.vel, dt);
   waterCurrent(P.pos, dt);   // (the sea carries you along: see ocean.js)
