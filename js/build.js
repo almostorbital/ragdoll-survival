@@ -24,7 +24,7 @@ const SCRAP_KINDS = [
   // bases: concrete slabs set into the ground, to build on. They can't be moved or knocked loose
   // (the user's pillar, from "pillar": at 0.37 of its size, keeping its shape. n 0: placed by placeBase below, four
   // in a square)
-  { name: 'slab', w: 6.2, h: 0.5, d: 6.2, mass: 80, color: 0xb4b0a6, n: 0, metal: true, fixed: true, hp: 3000 },   // (under the pillars)
+  { name: 'slab', w: 5.2, h: 0.5, d: 5.2, mass: 80, color: 0xb4b0a6, n: 0, metal: true, fixed: true, hp: 3000 },   // (under the pillars)
   { name: 'pillar', model: 'Cube', turn: 0, scale: 0.37, w: 0.8, h: 3.67, d: 0.77, mass: 30, color: 0xb4b0a6, n: 0, metal: true, fixed: true, hp: 1500 },
   // (the user's traffic cone, from "cone prop": 0.3 of the model's size (its whole size, with its modifiers: 2.2 m wide, 2.8 m tall). Plastic: acid doesn't eat it)
   { name: 'cone', model: 'Cylinder', turn: 0, scale: 0.3, w: 0.67, h: 0.84, d: 0.67, mass: 0.8, color: 0xff7a1a, n: 6, metal: true, hp: 120 },
@@ -57,22 +57,23 @@ function scrapMaterial(K) {
   return toonM({ map: t });
 }
 
-// the base to build on: a concrete slab, and four big concrete pillars in a square 4.5 m across on it, standing
+// the base to build on: a concrete slab, and four big concrete pillars in a square 3.5 m across on it, standing
 // 3 m up out of the ground.
 // Put a floor across them. They can't be moved, pried off or knocked down
 function placeBase() {
   const K = SCRAP_KINDS.find(K => K.name === 'pillar'), mat = baseMaterial(K), q = new THREE.Quaternion();
-  for (let tries = 0; tries < 400; tries++) {
-    const p = islandSpot(-6); if (!p) continue; const [x, z] = p;
-    if (Math.hypot(x, z - 5) < 8 || MESAS.some(M => Math.hypot(M.x - x, M.z - z) < M.r * 1.35 + 5)) continue;
-    if (solids.some(s => !s.noGrab && Math.hypot(s.c.x - x, s.c.z - z) < s.rad + 4.5)) continue;
+  for (let tries = 0; tries < 1500; tries++) {
+    // (fussy at first; less so the longer it looks, so there's always a base, even on a small island)
+    const k = tries / 1500, p = islandSpot(-4.5 + k); if (!p) continue; const [x, z] = p;
+    if (Math.hypot(x, z - 5) < 7 - 3 * k || MESAS.some(M => Math.hypot(M.x - x, M.z - z) < M.r * 1.25 + 4 - 2 * k)) continue;
+    if (solids.some(s => !s.noGrab && Math.hypot(s.c.x - x, s.c.z - z) < s.rad + 3.8 - 1.5 * k)) continue;
     // (a slab of concrete under them, its top a little up out of the grass)
     const SK = SCRAP_KINDS.find(K => K.name === 'slab'), sl = addCrate(x, 0, z, SK.w, SK.h, SK.d, SK.color, SK.mass, SK.name);
     sl.mesh.material = baseMaterial(SK); sl.scrap = SK; sl.fric = 0.9; sl.bounce = 0.05;
     placeBox(sl, V3(x, terrainH(x, z) + SK.h / 2 - 0.35, z), q);
     sl.nailed = true; sl.grounded = true; sl.links = new Set(); sl.hp = SK.hp;
     sl.homePts = sl.pts.map(v => v.clone()); sl.home = sl.c.clone(); sl.sleep = true;
-    for (const [dx, dz] of [[-2.25, -2.25], [2.25, -2.25], [-2.25, 2.25], [2.25, 2.25]]) {
+    for (const [dx, dz] of [[-1.75, -1.75], [1.75, -1.75], [-1.75, 1.75], [1.75, 1.75]]) {
       const px = x + dx, pz = z + dz, pr = addCrate(px, 0, pz, K.w, K.h, K.d, K.color, K.mass, K.name);
       pr.mesh.material = mat; pr.scrap = K; pr.fric = 0.9; pr.bounce = 0.05;
       placeBox(pr, V3(px, terrainH(px, pz) + K.h / 2 - 0.65, pz), q);
@@ -124,7 +125,7 @@ function buildScrap() {
   for (const T of TREES) T.leafColor = T.mats[1].color.clone();   // (for when they grow back after a fire)
   for (const K of SCRAP_KINDS) {
     const mat = K.gadget ? null : K.fixed ? baseMaterial(K) : scrapMaterial(K);
-    for (let k = 0, tries = 0; k < K.n && tries < 600; tries++) {
+    for (let k = 0, tries = 0, N = K.n ? Math.max(1, Math.round(K.n * 0.65)) : 0; k < N && tries < 600; tries++) {   // (fewer: the island's smaller)
       // (the mischief: mostly hidden away. Bases: on flat open ground, well apart)
       const p = K.gadget && Math.random() < 0.75 ? hideSpot() : islandSpot(K.fixed ? -5 : -2); if (!p) continue; const [x, z] = p;
       if (K.fixed && (MESAS.some(M => Math.hypot(M.x - x, M.z - z) < M.r * 1.35 + 4) || props.some(o => o.scrap && o.scrap.fixed && o.c.distanceTo(V3(x, o.c.y, z)) < 9))) continue;

@@ -301,9 +301,9 @@ function planIsland() {
   const blob = (x, z, r) => parts.push({ x, z, r, p1: rand(0, 7), p2: rand(0, 7) });
   const neck = (x, z, a, d0, d1, w0, w1) => parts.push({ neck: true, x0: x + Math.cos(a) * d0, z0: z + Math.sin(a) * d0, x1: x + Math.cos(a) * d1, z1: z + Math.sin(a) * d1, w0, w1 });
   // the long middle: four lumps in a row, with a bit of a bend in it (you start between the middle two)
-  const ax = Math.random() * Math.PI * 2, L = rand(21, 24), bend = rand(-0.12, 0.12), spine = [];
+  const ax = Math.random() * Math.PI * 2, L = rand(15, 17), bend = rand(-0.12, 0.12), spine = [];
   for (const t of [-1.5, -0.5, 0.5, 1.5]) {
-    const a = ax + bend * t * Math.abs(t), r = Math.abs(t) > 1 ? rand(14, 17) : rand(16, 19);
+    const a = ax + bend * t * Math.abs(t), r = Math.abs(t) > 1 ? rand(11, 13) : rand(12.5, 14.5);   // (smaller again: the user's call)
     const x = t * Math.cos(a) * L, z = 2 + t * Math.sin(a) * L;
     blob(x, z, r); spine.push({ x, z, r, out: ax + (t < 0 ? Math.PI : 0) + bend * t * 2 });
   }
@@ -313,9 +313,9 @@ function planIsland() {
   sides.sort(() => Math.random() - 0.5);
   const slots = [{ s: spine[0], a: spine[0].out + rand(-0.3, 0.3) }, { s: spine[3], a: spine[3].out + rand(-0.3, 0.3) }, ...sides];
   // (all joined on broadly: no skinny bits sticking out)
-  const n = 3 + Math.floor(Math.random() * 3);
+  const n = 2 + Math.floor(Math.random() * 2);
   for (let k = 0; k < n; k++) {
-    const { s, a } = slots[k], r = rand(9, 14), d = s.r + r * rand(0.15, 0.5);
+    const { s, a } = slots[k], r = rand(7, 10), d = s.r + r * rand(0.15, 0.5);
     blob(s.x + Math.cos(a) * d, s.z + Math.sin(a) * d, r);
   }
 }
@@ -460,13 +460,14 @@ function planTerrain() {
   }
   // a few raised plateaus, cliffs all round (some high enough to be out of a tsunami's flood)
   // (only a couple, and big: the user's call)
-  const nMesa = 2;
+  const nMesa = 1;   // (just the one cliff: the user's call)
   for (let tries = 0; MESAS.length < nMesa && tries < 2000; tries++) {
-    const r = rand(7, 9.5), p = islandSpot(-r - 4); if (!p) continue;
+    // (as big as fits: on the smaller island it shrinks a little if it has to, so there's always one)
+    const r = rand(7.5, 9) * (1 - 0.35 * tries / 2000), p = islandSpot(-r - 2); if (!p) continue;
     const [x, z] = p;
-    if (edge(x, z) < r * 1.35 + 3 || Math.hypot(x, z - 5) < r * 1.35 + 5) continue;
+    if (edge(x, z) < r * 1.2 + 2 || Math.hypot(x, z - 5) < r * 1.35 + 3.5) continue;
     if (MESAS.some(M => Math.hypot(M.x - x, M.z - z) < M.r + r + 4)) continue;
-    MESAS.push({ x, z, r, h: MESAS.length % 2 ? rand(4.5, 5.5) : rand(6, 7.5), p1: rand(0, 7), p2: rand(0, 7) });
+    MESAS.push({ x, z, r, h: rand(6, 7.5), p1: rand(0, 7), p2: rand(0, 7) });
   }
   TERRAIN_MAX = HILLS.reduce((m, H) => m + H.h, 0) + RIDGES.reduce((m, R) => m + R.h, 0) + MESAS.reduce((m, M) => m + M.h * 1.1 + (M.cone || 0), 0);
 }

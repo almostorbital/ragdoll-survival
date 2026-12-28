@@ -303,19 +303,45 @@ DISASTERS.tornado = {
     const from = r() * Math.PI * 2, salt = r() * 100;
     const C = V3(ISLE_MID.x + Math.cos(from) * (ISLE_MID.r + 30), 0, ISLE_MID.z + Math.sin(from) * (ISLE_MID.r + 30));
     const _o = V3(), _v = V3();
-    // the twister: three funnels inside each other, turning at different speeds
-    const twister = new THREE.Group(), funnels = [];
-    const stripes = (() => {
-      const c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d');
-      for (let i = 0; i < 14; i++) { g.fillStyle = `rgba(255,255,255,${rand(0.2, 0.7)})`; g.save(); g.translate(rand(0, 64), rand(0, 128)); g.rotate(-0.5); g.fillRect(-30, -3, 60, rand(3, 8)); g.restore(); }
-      const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
-    })();
-    for (let k = 0; k < 3; k++) {
+    // the twister: a cartoon funnel, bending and swaying, its bands of wind spiralling up it. Two shells (an
+    // outer pale one, an inner dark one), a dark storm cloud on top, a skirt of dust round its foot, and wreckage
+    // flying round it. (The bend: TW_BEND, the same in the shader and here, so the cloud and the wreckage follow it)
+    const TW_H = 36, twister = new THREE.Group(), funnels = [];
+    const bend = (y, t, o) => { const k = Math.pow(y / TW_H, 1.5) * 4.5; return o.set(Math.sin(y * 0.09 + t * 0.7) * k, 0, Math.cos(y * 0.07 + t * 0.5) * k); };
+    const twU = { time: { value: 0 } };
+    const twMat = (c1, c2, op, spd, n) => new THREE.ShaderMaterial({
+      uniforms: { time: twU.time, c1: { value: col(c1) }, c2: { value: col(c2) }, op: { value: op }, spd: { value: spd }, n: { value: n } },
+      vertexShader: `uniform float time; varying vec2 vUv; varying float vSide;
+        void main() { vUv = uv; vec3 p = position; float k = pow(p.y / ${TW_H.toFixed(1)}, 1.5) * 4.5;
+          p.x += sin(p.y * 0.09 + time * 0.7) * k; p.z += cos(p.y * 0.07 + time * 0.5) * k;
+          vec4 mv = modelViewMatrix * vec4(p, 1.0); vSide = abs(normalize(normalMatrix * normal).z); gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `uniform vec3 c1, c2; uniform float op, spd, n, time; varying vec2 vUv; varying float vSide;
+        void main() {
+          float s = fract(vUv.x * n + vUv.y * 2.5 - time * spd), band = step(0.45, s) * (1.0 - step(0.8, s));
+          float rim = 1.0 - vSide;   // (its edges, seen side on: darker and thicker, like an outline)
+          vec3 c = mix(c1, c2, band * 0.6 + rim * 0.5 + (1.0 - vUv.y) * 0.25);
+          float a = op * (0.55 + 0.45 * band + rim * 0.5) * smoothstep(0.0, 0.08, vUv.y) * (1.0 - smoothstep(0.9, 1.0, vUv.y) * 0.6);
+          gl_FragColor = vec4(c, clamp(a, 0.0, 1.0)); }`,
+      transparent: true, side: THREE.DoubleSide, depthWrite: false,
+    });
+    [[0x6e665e, 0x3e3832, 0.85, 1.6, 5, 0.9, 9.5], [0xd8d0c4, 0x9a9286, 0.5, 1.1, 3, 1.6, 13.5]].forEach(([c1, c2, op, spd, n, r0, r1], k) => {
       const pts = [];
-      for (let i = 0; i <= 12; i++) { const y = i / 12 * 34; pts.push(new THREE.Vector2((1.3 + k * 0.4) + Math.pow(y / 34, 1.6) * (12 + k * 2.5), y)); }
-      const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 32), new THREE.MeshBasicMaterial({ color: col([0xa8a090, 0x8a847a, 0xc8c0b4][k]), map: stripes, transparent: true, opacity: [0.6, 0.4, 0.28][k], side: THREE.DoubleSide, depthWrite: false }));
-      m.renderOrder = 3; twister.add(m); funnels.push(m);
+      for (let i = 0; i <= 18; i++) { const y = i / 18 * TW_H; pts.push(new THREE.Vector2(r0 + Math.pow(y / TW_H, 1.8) * r1 + 0.25 * Math.sin(y * 0.8 + k), y)); }
+      const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 40), twMat(c1, c2, op, spd, n));
+      m.renderOrder = 3 + k; m.frustumCulled = false; twister.add(m); funnels.push(m);
+    });
+    // (the storm cloud it hangs from: dark, flattened lumps)
+    const cap = new THREE.Group(), capM = toonM({ color: col(0x4a4650) });
+    for (let i = 0; i < 9; i++) { const a = i / 9 * 6.28, d = i ? rand(8, 15) : 0, b = new THREE.Mesh(new THREE.IcosahedronGeometry(rand(6, 9), 1), capM); b.position.set(Math.cos(a) * d, rand(-1, 1.5), Math.sin(a) * d); b.scale.y = 0.45; cap.add(b); }
+    cap.position.y = TW_H; twister.add(cap);
+    // (wreckage: planks and rocks whirling round it, at all heights)
+    const junk = [];
+    for (let i = 0; i < 16; i++) {
+      const plank = i % 3, g = plank ? new THREE.BoxGeometry(rand(0.8, 1.8), 0.1, 0.3) : new THREE.DodecahedronGeometry(rand(0.25, 0.5), 0);
+      const j = new THREE.Mesh(g, toonM({ color: col(plank ? 0x8a5a32 : 0x8a8a8a) })); twister.add(j);
+      junk.push({ m: j, y: rand(0.5, TW_H * 0.7), a: rand(0, 6.28), sp: rand(2, 4), spin: V3(rand(-6, 6), rand(-6, 6), rand(-6, 6)) });
     }
+    const _bo = V3();
     scene.add(litter(twister));
     let roarT = 0, target = null, win = -1;
     return {
@@ -333,8 +359,16 @@ DISASTERS.tornado = {
         C.x += Math.sin(t * 1.3 + salt) * dt * 2; C.z += Math.cos(t * 1.1 + salt) * dt * 2;
         const gy = terrainH(C.x, C.z);
         twister.position.set(C.x, Math.max(SEA.level, gy) - 0.3, C.z);
-        funnels.forEach((f, k) => { f.rotation.y += dt * (5 - k * 1.3); f.position.x = Math.sin(t * 2.3 + k) * 0.5; f.position.z = Math.cos(t * 1.9 + k) * 0.5; });
-        stripes.offset.y -= dt * 0.9;
+        twU.time.value = t;
+        bend(TW_H, t, _bo); cap.position.set(_bo.x, TW_H, _bo.z); cap.rotation.y += dt * 0.4;
+        for (const J of junk) {
+          J.y += dt * J.sp * 0.6; if (J.y > TW_H * 0.75) J.y = 0.5; J.a += dt * (3.2 - J.y / TW_H * 1.5);
+          const r = 1.6 + Math.pow(J.y / TW_H, 1.8) * 13 + 1.2; bend(J.y, t, _bo);
+          J.m.position.set(_bo.x + Math.cos(J.a) * r, J.y, _bo.z + Math.sin(J.a) * r);
+          J.m.rotation.x += J.spin.x * dt; J.m.rotation.y += J.spin.y * dt; J.m.rotation.z += J.spin.z * dt;
+        }
+        // (dust kicked up round its foot, spinning)
+        if (Math.random() < dt * 14) { const a = rand(0, 6.28), rr = rand(2.5, 6); fxPart('smoke', V3(C.x + Math.cos(a) * rr, Math.max(SEA.level, gy) + rand(0, 1.5), C.z + Math.sin(a) * rr), { life: rand(1.2, 2), s0: rand(1.5, 2.5), s1: rand(4, 6), vel: V3(-Math.sin(a) * 10 + Math.cos(a) * 2, rand(1, 3), Math.cos(a) * 10 + Math.sin(a) * 2), drag: 0.6, spin: 0, color: 0xb8a68a, c1: 0xd8ccb8, fade: true }); }
         if (Math.random() < dt * 40) { const a = rand(0, 6.28), rr = rand(1, 5); fxPart(Math.random() < 0.5 ? 'chunk' : 'puff', V3(C.x + Math.cos(a) * rr, gy + rand(0, 8), C.z + Math.sin(a) * rr), { life: 0.8, vel: V3(-Math.sin(a) * 15, rand(3, 7), Math.cos(a) * 15), s0: rand(0.6, 1.5), s1: 0.3 }); }
         if ((roarT -= dt) < 0) { roarT = 0.45; sfx('roar', C, clamp(1 - hip().distanceTo(V3(C.x, hip().y, C.z)) / 40, 0.08, 1)); }
         // you, on your feet: dragged in, and once it's close, it's got you (under a roof, it pulls less)
