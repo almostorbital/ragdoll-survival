@@ -838,17 +838,4 @@ body.touch #prompt { bottom: auto; top: 96px; font-size: 14px; }
   body.touch #prompt { top: 104px; font-size: 12px; }
 }
 
-/* YOUR LOCKER (in the lobby: see lobby.js): your colour, and the hats you've picked up */
-#lockerPanel { display: none; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 20; width: min(560px, 92vw); max-height: 88vh; overflow: auto;
-  background: #fff8ec; border: 5px solid var(--ink); border-radius: 22px; box-shadow: 0 8px 0 var(--ink); padding: 18px 22px; font-family: var(--font); color: var(--ink); text-align: center; }
-#lockerPanel h2 { margin: 0 0 8px; font-size: 26px; letter-spacing: 2px; }
-#lockerPanel h3 { margin: 12px 0 6px; font-size: 15px; letter-spacing: 1px; opacity: .7; }
-#lockerPanel .sw { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; }
-#lockerPanel .sw button { aspect-ratio: 1; border: 4px solid var(--ink); border-radius: 50%; cursor: pointer; }
-#lockerPanel .sw button.on { outline: 4px solid #ffb52a; outline-offset: 2px; }
-#lockerPanel .hats { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-#lockerPanel .hats button, #lockerDone { font: 900 14px var(--font); letter-spacing: 1px; padding: 8px 12px; border: 4px solid var(--ink); border-radius: 12px; background: #fff; cursor: pointer; box-shadow: 0 3px 0 var(--ink); }
-#lockerPanel .hats button.on { background: #ffd86a; }
-#lockerPanel p { margin: 8px 0 0; font-size: 14px; }
-#lockerDone { margin-top: 16px; background: linear-gradient(#5ae0c0, #1fb090) !important; color: #fff; font-size: 18px; padding: 10px 34px; text-shadow: 2px 2px 0 var(--ink); }
-@media (max-height: 520px) { #lockerPanel { padding: 10px 14px; } #lockerPanel .sw { gap: 5px; } #lockerPanel h2 { font-size: 20px; } }
+

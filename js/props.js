@@ -124,9 +124,9 @@ function stepProps() {
     // that way: see gadgets.js)
     const th = pr.thrust > 0 ? THRUST / pr.mass : 0, st = pr.group ? pr.group.steer : null;
     const ax = th ? pr.ay : _pz, ex = ax.x * th + (st ? st.x : 0), ey = ax.y * th, ez = ax.z * th + (st ? st.z : 0);
-    const bal = pr.scrap && pr.scrap.gadget === 'balloon' && !pr.gone;
+    const bal = pr.scrap && pr.scrap.gadget === 'balloon' && !pr.gone && pr.inflated;   // (blown up: see gadgets.js)
     const air = bal && !pr.group ? 0.985 : pr.group ? 0.996 : 0.999;
-    const lift = bal ? BAL_LIFT / pr.mass : 0;   // (a balloon: it pulls up, see gadgets.js)   // (something flying: a bit of air drag, so it doesn't go on faster and faster)
+    const lift = bal ? BAL_LIFT / pr.mass : 0;   // (a balloon: it pulls up, see gadgets.js)
     for (let i = 0; i < pr.pts.length; i++) {
       const p = pr.pts[i], q = pr.prev[i];
       const vx = (p.x - q.x) * air, vy = (p.y - q.y) * air, vz = (p.z - q.z) * air;

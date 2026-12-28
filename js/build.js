@@ -35,8 +35,8 @@ const SCRAP_KINDS = [
   // them, at half the model's size. seatY, seatZ: where you sit, from the middle of the box)
   { name: 'chair', model: 'wooden chair', turn: -Math.PI / 2, scale: 0.5, w: 0.75, h: 0.99, d: 0.71, seatY: 0.045, seatZ: 0.08, mass: 3, color: 0x8a5a32, n: 3, gadget: 'seat', hp: 200 },
   { name: 'bench', model: 'wooden bench', turn: -Math.PI / 2, scale: 0.5, w: 1.74, h: 0.99, d: 0.71, seatY: 0.045, seatZ: 0.08, mass: 5, color: 0x8a5a32, n: 2, gadget: 'seat', hp: 260 },
-  { name: 'fan', w: 0.8, h: 0.4, d: 0.8, mass: 1.2, color: 0x3aa0d8, n: 5, metal: true, gadget: 'fan', hp: 200 },   // (blows: see gadgets.js)
-  { name: 'balloon', w: 0.8, h: 1.0, d: 0.8, mass: 0.15, color: 0xe84a6a, n: 10, gadget: 'balloon', hp: 1 },   // (lifts: see gadgets.js)
+  { name: 'fan', w: 0.72, h: 0.9, d: 0.5, mass: 1.2, color: 0x3aa0d8, n: 5, metal: true, gadget: 'fan', hp: 200 },   // (a desk fan: blows out of its front, its az. See gadgets.js)
+  { name: 'balloon', w: 0.45, h: 0.4, d: 0.45, mass: 0.15, color: 0xe84a6a, n: 10, gadget: 'balloon', hp: 1 },   // (starts flat; blown up, it lifts: see gadgets.js)
   { name: 'button', model: 'button', w: 0.61, h: 0.36, d: 0.61, mass: 0.6, color: 0xe03030, n: 4, metal: true, gadget: 'button', hp: 200 },
 ];
 const BURN_T = 14, TREE_BURN_T = 16;
@@ -166,7 +166,7 @@ function propParts(K) {
       if (!o.isMesh) return;
       const geo = o.geometry.clone().applyMatrix4(o.matrixWorld).applyMatrix4(M);
       faceOut(geo); geo.computeBoundingSphere();
-      K.parts.push({ geo, mat: toonM({ color: o.material.name ? o.material.color.clone() : col(K.color) }), name: o.material.name || '' });
+      K.parts.push({ geo, mat: toonM({ color: o.material.name ? o.material.color.clone() : col(K.color), map: o.material.map || null }), name: o.material.name || '', obj: o.name });
     });
     return K.parts;
   }
@@ -212,7 +212,15 @@ function propModel(K) {
   if (parts.length === 1) mesh = one(parts[0]);
   else {
     mesh = new THREE.Group();
-    for (const p of parts) { const m = one(p); mesh.add(m); if (K.gadget === 'button' && p.name === 'button') { mesh.userData.cap = m; m.userData.y0 = 0; } }
+    for (const p of parts) {
+      const m = one(p); mesh.add(m);
+      if (K.gadget === 'button' && p.name === 'button') { mesh.userData.cap = m; m.userData.y0 = 0; }
+      if (K.gadget === 'fan' && /blade/.test(p.obj || '')) {
+        // (the fan's blades: turning round their own middle, about the way it blows)
+        if (!p.mid) { p.geo.computeBoundingBox(); p.mid = p.geo.boundingBox.getCenter(V3()); p.geo = p.geo.clone().translate(-p.mid.x, -p.mid.y, -p.mid.z); m.geometry = p.geo; m.children.forEach(c => c.geometry = p.geo); }
+        m.position.copy(p.mid); mesh.userData.blades = m; m.userData.ax = 'z';
+      }
+    }
   }
   scene.add(mesh);
   return mesh;
@@ -454,7 +462,8 @@ function updateBuild(dt) {
       keys = `${keyName(BINDS.punch[0])}: ${pr.on ? 'switch it off' : 'switch it on: it flies you where you look'} · ` + keys;
       if (hit('punch')) trigger(pr, true);
     }
-    if (pr.gadget === 'balloon') keys = 'it holds you up: jump! · let go and it floats away · ' + keys;
+    if (pr.gadget === 'balloon') keys = pr.inflated ? 'it holds you up: jump! · let go and it floats away · ' + keys : `${keyName(BINDS.punch[0])}: blow it up · or weld it on, and a button blows it up · ` + keys;
+    if (pr.gadget === 'balloon' && !pr.inflated && hit('punch')) trigger(pr, true);
     if (typeof TOUCH !== 'undefined' && TOUCH.on && pr.gadget !== 'fan' && pr.gadget !== 'bomb') keys = '';   // (on a phone, the buttons say it)
     P.hint = BUILD.failT > 0 ? 'It has to touch the ground, a boulder, or something welded!' : BUILD.canWeld ? `${keyName(BINDS.build[0])}: weld it` + (keys ? ' · ' + keys : '') : 'Put it against something to weld it' + (keys ? ' · ' + keys : '');
     if (hit('build')) {

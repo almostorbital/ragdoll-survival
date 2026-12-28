@@ -142,7 +142,6 @@ function comeBack() {
 
 // ---------------------------------------------------------------- every frame
 function updateRound(dt) {
-  if (LOBBY.in && !NET.on) ROUND.start += dt * 1000;   // (on your own in the lobby: the clock waits for you)
   hostRound();
   const t = roundT();
   for (const D of ROUND.D) D.update(t, dt);

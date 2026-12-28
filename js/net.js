@@ -15,7 +15,7 @@ const NET = {
 const MAX_PLAYERS = 8;
 // everyone's colour, by their place in the room (the host's is the first)
 const PLAYER_COLORS = [0x2f7bff, 0xff4a4a, 0x2fcf6a, 0xffb52a, 0xa45cff, 0xff5fb0, 0x22c3e6, 0xf2f2f2];
-const myColor = () => typeof LOOK !== 'undefined' && LOOK.c != null ? LOOK.c : PLAYER_COLORS[NET.slot % PLAYER_COLORS.length];   // (your own, if you've picked one in your locker: see lobby.js)
+const myColor = () => PLAYER_COLORS[NET.slot % PLAYER_COLORS.length];
 const r3 = v => Math.round(v * 1000) / 1000;
 // (send a message to everyone: the host sends it to all of them; anyone else sends it to the host, who
 // passes it on)
@@ -153,7 +153,7 @@ function addPeer(id, slot) {
   return p;
 }
 function setSlot(p, slot) {
-  p.slot = slot; p.color = p.lookC != null ? p.lookC : PLAYER_COLORS[slot % PLAYER_COLORS.length];
+  p.slot = slot; p.color = PLAYER_COLORS[slot % PLAYER_COLORS.length];
   if (p.F) p.F.rig.mesh.material.color.copy(col(p.color));
 }
 function removePeer(id) {
@@ -189,7 +189,7 @@ function netMessage(m) {
     return;
   }
   const p = addPeer(from, m.slot);
-  if (m.t === 'look') { p.name = cleanName(m.name) || 'PLAYER'; p.lookC = typeof m.c === 'number' ? m.c : null; p.hatId = HATS.some(H => H[0] === m.h) ? m.h : ''; setSlot(p, m.slot != null ? m.slot : p.slot); }
+  if (m.t === 'look') { p.name = cleanName(m.name) || 'PLAYER'; if (m.slot != null) setSlot(p, m.slot); }
   else if (m.t === 's') netState(p, m);
   else if (m.t === 'hit') {
     if (m.to !== ME.id || !ME.alive) return;
@@ -279,8 +279,8 @@ function netFrame(dt) {
       m: [P.mud || 0, ...playerRig.ptMud].map(v => Math.round(v * 100) / 100), r: r.length ? r : undefined,
       x: ME.alive ? undefined : 1, gone: playerRig.root.visible ? undefined : 1 });
   }
-  const look = JSON.stringify({ name: myName(), slot: NET.slot, c: LOOK.c, h: LOOK.h });   // (your colour and hat: see lobby.js)
-  if (look !== NET.lookSent) { netSend({ t: 'look', name: myName(), slot: NET.slot, c: LOOK.c, h: LOOK.h }); NET.lookSent = look; }
+  const look = JSON.stringify({ name: myName(), slot: NET.slot });
+  if (look !== NET.lookSent) { netSend({ t: 'look', name: myName(), slot: NET.slot }); NET.lookSent = look; }
 }
 
 // you hit someone: tell their computer (and show it here straight away)

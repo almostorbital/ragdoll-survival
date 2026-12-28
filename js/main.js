@@ -23,7 +23,6 @@ function makeIsland() {
   measureIsland();
 }
 makeIsland();
-buildLobby(); dressMe();   // (see lobby.js)
 Math.random = trueRandom;   // (the island's built: properly random from here on. See ROOM in core.js)
 
 // (the props' models first: see dressScrap in build.js. If they won't load, the pieces stay plain boxes)
@@ -50,10 +49,8 @@ function startGame() {
   if (!ready) return;
   closeControls(); closeOnline();
   if (!started && !NET.on) ROUND.start = performance.now();   // (on your own: the clock starts when you press PLAY)
-  const first = !started;
   playing = started = true; last = performance.now(); acc = 0;
   hideMenu();
-  if (first) enterLobby();   // (you start in the lobby: hats, your locker, and the door out to the island. See lobby.js)
   lockPointer();
 }
 function pauseGame() {
@@ -64,7 +61,7 @@ function pauseGame() {
 }
 $('play').onclick = startGame;
 // (letting go of the mouse, with Esc, pauses; and so does Esc or P if the mouse wasn't locked)
-document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !LOBBY.open) pauseGame(); });   // (not when you've opened your locker)
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) pauseGame(); });
 addEventListener('keydown', e => { if ((e.code === 'Escape' || e.code === 'KeyP') && playing && !document.pointerLockElement) pauseGame(); });
 addEventListener('blur', pauseGame);
 
@@ -103,7 +100,6 @@ function frame(now) {
     if (ME.alive) {
       updateHands();
       updateBuild(dt);
-      updateLobby(dt);
       updatePlayer(dt);
       if (!body.limp) buildGoals(dt);
       else { body.k = 0; body.damp = 0; body.lift = 0; body.ramp = 0; }
@@ -136,7 +132,7 @@ function frame(now) {
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = (frame.n = (frame.n || 0) + 1) % 2 === 0;
     poseRig(body.pos);
-    drawFighters(); drawZombies(); drawHats();
+    drawFighters(); drawZombies();
     drawProps(dt);
     if (ME.alive) updateCamera(dt); else spectateCamera(dt);
     updateFX(dt);

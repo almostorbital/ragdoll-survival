@@ -115,7 +115,7 @@ function updateTouch() {
   const carrying = !!(typeof CARRY !== 'undefined' && CARRY.pr);
   const T = $('touch');
   T.classList.toggle('carrying', carrying);
-  T.classList.toggle('canUse', carrying || !!(typeof BUILD !== 'undefined' && BUILD.pry) || !!P.seat || !!(typeof LOBBY !== 'undefined' && LOBBY.near));
+  T.classList.toggle('canUse', carrying || !!(typeof BUILD !== 'undefined' && BUILD.pry) || !!P.seat);
   if (TOUCH.grab && (!ME.alive || playerBody.limp)) { TOUCH.grab = false; const c = codeFor('grab'); if (c) keys[c] = false; T.querySelector('[data-a="grab"]').classList.remove('down'); }
   // the camera follows where you're facing: swinging round behind you (faster while you're moving). Not while
   // you're dragging to look about yourself, or for a moment after.

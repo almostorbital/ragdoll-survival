@@ -17,7 +17,6 @@ const goal = [];
 const WALK = 3.4, RUN = 6.5, JUMP = 7;
 
 function respawn() {
-  if (typeof LOBBY !== 'undefined' && LOBBY.in) { const [lx, ly, lz, la] = lobbySpot(); P.pos.set(lx, ly, lz); P.vel.set(0, 0, 0); P.yaw = la; cam.yaw = la; P.onGround = true; P.dmg = 0; P.kick = null; P.swim = false; releaseHands(); initBody(P.pos, P.yaw); cam.target.copy(body.pos[7]); return; }   // (in the lobby: see lobby.js)
   const [sx, sz, syaw] = spawnSpot();   // (online, the other player starts across the island: see net.js)
   P.pos.set(sx, terrainH(sx, sz), sz); P.vel.set(0, 0, 0); P.yaw = syaw; cam.yaw = syaw; P.onGround = true; P.dmg = 0;
   P.kick = null; P.swim = false;
@@ -683,7 +682,7 @@ function tryGrab(h, hand, r) {
 function updateHands() {
   P.hint = '';
   if (body.limp) { P.punch = P.kick = null; return; }
-  if (hit('punch') && !(CARRY.pr && (CARRY.pr.gadget === 'bomb' || CARRY.pr.gadget === 'fan')) && !P.seat) startPunch();   // (holding a bomb, left click lights it: see build.js)
+  if (hit('punch') && !(CARRY.pr && (CARRY.pr.gadget === 'bomb' || CARRY.pr.gadget === 'fan' || CARRY.pr.gadget === 'balloon')) && !P.seat) startPunch();   // (holding a bomb, left click lights it: see build.js)
   if (hit('kick') && !P.seat) startKick();
   if (P.hang) {
     P.hint = P.ledge !== null ? 'W / Space: climb up · A / D: shimmy · let go: drop' : 'A / D: shimmy · W / S: swing · let go: drop';
