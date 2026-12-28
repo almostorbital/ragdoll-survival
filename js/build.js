@@ -1,0 +1,585 @@
+// Building shelters out of scrap.
+// Scrap lies all over the island: planks, boards, metal sheets, beams and crates. Grab a piece (hold right
+// click) and you hold it up in front of you, wherever you aim: Q spins it, T tips it over, the mouse wheel
+// moves it nearer or further. E welds it there, if it's touching something (the ground, a boulder, another
+// welded piece). Let go and it drops. Welded pieces stay put: stand on them, hide behind them, climb them
+// (grab one to hang on). E with empty hands pries one off.
+// Disasters tear pieces loose (meteors, the tornado, the hurricane, the tsunami). Nothing burns. A piece
+// that's taking damage glows red, so you can see which part of your shelter is about to go.
+// A nailed piece is a prop that's asleep and never wakes (see wake in props.js), so everything that bumps
+// into it treats it like the ground. Online, nailing and prying are sent to everyone ('nail', 'unnail').
+'use strict';
+// (hp: how much battering it takes, welded, before it's torn loose: metal's much tougher. See batter)
+const SCRAP_KINDS = [
+  // (n: how many on the island: not many, the user wants them hard to find)
+  // (model: its model in models/props.glb, from "game props for disasters". Sizes are the models' own, in metres)
+  { name: 'plank', model: 'wooden plank', w: 2.18, h: 0.09, d: 0.29, mass: 1.2, color: 0xb98150, n: 14, hp: 150 },
+  { name: 'long plank', model: 'wooden plank longer', w: 6.07, h: 0.09, d: 0.29, mass: 3.2, color: 0xa8743f, n: 7, hp: 180 },
+  { name: 'wide plank', model: 'wooden plank thicker', w: 2.24, h: 0.09, d: 0.49, mass: 1.6, color: 0xb98150, n: 8, hp: 160 },
+  { name: 'board', model: 'wooden sheet', w: 2.35, h: 0.09, d: 1.49, mass: 2.6, color: 0xd2a262, n: 9, hp: 150 },
+  { name: 'metal sheet', model: 'metal sheet', w: 2.35, h: 0.09, d: 1.49, mass: 3.4, color: 0xa4b4c0, n: 7, metal: true, hp: 380 },
+  { name: 'beam', model: 'wooden beam', w: 2.6, h: 0.24, d: 0.22, mass: 2, color: 0x8a5a32, n: 6, hp: 220 },
+  { name: 'long beam', model: 'wooden beam', w: 6.39, h: 0.24, d: 0.22, mass: 4.6, color: 0x7a4e2c, n: 4, hp: 260 },
+  { name: 'pallet', model: 'wooden pallet', w: 2.05, h: 0.25, d: 1.97, mass: 2.8, color: 0xc27a3a, n: 4, hp: 220 },
+  // bases: concrete slabs set into the ground, to build on. They can't be moved or knocked loose
+  // (the user's pillar, from "pillar": at 0.37 of its size, keeping its shape. n 0: placed by placeBase below, four
+  // in a square)
+  { name: 'slab', w: 6.2, h: 0.5, d: 6.2, mass: 80, color: 0xb4b0a6, n: 0, metal: true, fixed: true, hp: 3000 },   // (under the pillars)
+  { name: 'pillar', model: 'Cube', turn: 0, scale: 0.37, w: 0.8, h: 3.67, d: 0.77, mass: 30, color: 0xb4b0a6, n: 0, metal: true, fixed: true, hp: 1500 },
+  // (the user's traffic cone, from "cone prop": 0.3 of the model's size (its whole size, with its modifiers: 2.2 m wide, 2.8 m tall). Plastic: acid doesn't eat it)
+  { name: 'cone', model: 'Cylinder', turn: 0, scale: 0.3, w: 0.67, h: 0.84, d: 0.67, mass: 0.8, color: 0xff7a1a, n: 6, metal: true, hp: 120 },
+  // gadgets (see gadgets.js)
+  { name: 'bomb', model: 'bomb', w: 0.79, h: 0.46, d: 0.46, mass: 1.5, color: 0x2a2a34, n: 5, metal: true, gadget: 'bomb', hp: 100 },
+  { name: 'thruster', model: 'thruster', w: 0.6, h: 0.46, d: 0.6, mass: 2, color: 0xd04a3a, n: 4, metal: true, gadget: 'thruster', hp: 300 },
+  // (the user's chair and bench, from "game props chair for disasters": turned round so you sit facing out of
+  // them, at half the model's size. seatY, seatZ: where you sit, from the middle of the box)
+  { name: 'chair', model: 'wooden chair', turn: -Math.PI / 2, scale: 0.5, w: 0.75, h: 0.99, d: 0.71, seatY: 0.045, seatZ: 0.08, mass: 3, color: 0x8a5a32, n: 3, gadget: 'seat', hp: 200 },
+  { name: 'bench', model: 'wooden bench', turn: -Math.PI / 2, scale: 0.5, w: 1.74, h: 0.99, d: 0.71, seatY: 0.045, seatZ: 0.08, mass: 5, color: 0x8a5a32, n: 2, gadget: 'seat', hp: 260 },
+  { name: 'button', model: 'button', w: 0.61, h: 0.36, d: 0.61, mass: 0.6, color: 0xe03030, n: 4, metal: true, gadget: 'button', hp: 200 },
+];
+const BURN_T = 14, TREE_BURN_T = 16;
+
+// a texture for a piece: wood grain, or ridged metal
+function scrapMaterial(K) {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), base = new THREE.Color(K.color);
+  g.fillStyle = '#' + base.getHexString(); g.fillRect(0, 0, 64, 64);
+  if (K.metal) {
+    for (let x = 0; x < 64; x += 8) { g.fillStyle = '#' + base.clone().multiplyScalar(1.15).getHexString(); g.fillRect(x, 0, 3, 64); g.fillStyle = '#' + base.clone().multiplyScalar(0.8).getHexString(); g.fillRect(x + 5, 0, 2, 64); }
+    g.fillStyle = '#7a5a46'; for (let i = 0; i < 5; i++) { g.globalAlpha = 0.35; g.beginPath(); g.arc(rand(0, 64), rand(0, 64), rand(2, 6), 0, 7); g.fill(); }   // (rust)
+  } else {
+    g.strokeStyle = '#' + base.clone().multiplyScalar(0.72).getHexString(); g.lineWidth = 1.5;
+    for (let y = 4; y < 64; y += rand(5, 9)) { g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(20, y + rand(-3, 3), 44, y + rand(-3, 3), 64, y); g.stroke(); }
+    if (K.name === 'crate') { g.lineWidth = 6; g.strokeRect(3, 3, 58, 58); }
+  }
+  g.globalAlpha = 1;
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
+  return toonM({ map: t });
+}
+
+// the base to build on: a concrete slab, and four big concrete pillars in a square 4.5 m across on it, standing
+// 3 m up out of the ground.
+// Put a floor across them. They can't be moved, pried off or knocked down
+function placeBase() {
+  const K = SCRAP_KINDS.find(K => K.name === 'pillar'), mat = baseMaterial(K), q = new THREE.Quaternion();
+  for (let tries = 0; tries < 400; tries++) {
+    const p = islandSpot(-6); if (!p) continue; const [x, z] = p;
+    if (Math.hypot(x, z - 5) < 8 || MESAS.some(M => Math.hypot(M.x - x, M.z - z) < M.r * 1.35 + 5)) continue;
+    if (solids.some(s => !s.noGrab && Math.hypot(s.c.x - x, s.c.z - z) < s.rad + 4.5)) continue;
+    // (a slab of concrete under them, its top a little up out of the grass)
+    const SK = SCRAP_KINDS.find(K => K.name === 'slab'), sl = addCrate(x, 0, z, SK.w, SK.h, SK.d, SK.color, SK.mass, SK.name);
+    sl.mesh.material = baseMaterial(SK); sl.scrap = SK; sl.fric = 0.9; sl.bounce = 0.05;
+    placeBox(sl, V3(x, terrainH(x, z) + SK.h / 2 - 0.35, z), q);
+    sl.nailed = true; sl.grounded = true; sl.links = new Set(); sl.hp = SK.hp;
+    sl.homePts = sl.pts.map(v => v.clone()); sl.home = sl.c.clone(); sl.sleep = true;
+    for (const [dx, dz] of [[-2.25, -2.25], [2.25, -2.25], [-2.25, 2.25], [2.25, 2.25]]) {
+      const px = x + dx, pz = z + dz, pr = addCrate(px, 0, pz, K.w, K.h, K.d, K.color, K.mass, K.name);
+      pr.mesh.material = mat; pr.scrap = K; pr.fric = 0.9; pr.bounce = 0.05;
+      placeBox(pr, V3(px, terrainH(px, pz) + K.h / 2 - 0.65, pz), q);
+      pr.nailed = true; pr.grounded = true; pr.links = new Set(); pr.hp = K.hp;
+      pr.homePts = pr.pts.map(v => v.clone()); pr.home = pr.c.clone(); pr.sleep = true;
+    }
+    return;
+  }
+}
+// concrete, a bit speckled, with a darker edge
+function baseMaterial(K) {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), base = new THREE.Color(K.color);
+  g.fillStyle = '#' + base.getHexString(); g.fillRect(0, 0, 64, 64);
+  for (let i = 0; i < 140; i++) { g.fillStyle = '#' + base.clone().multiplyScalar(rand(0.82, 1.1)).getHexString(); g.fillRect(rand(0, 64), rand(0, 64), 2, 2); }
+  g.strokeStyle = '#' + base.clone().multiplyScalar(0.72).getHexString(); g.lineWidth = 4; g.strokeRect(2, 2, 60, 60);
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
+  return toonM({ map: t });
+}
+// somewhere tucked away, for the mischief: up on a plateau (you'll have to build up to it), behind a
+// boulder, or at the foot of a plateau's cliff
+function hideSpot() {
+  const r = Math.random(), boulders = solids.filter(s => !s.noGrab && s.rad > 0.7);
+  if (r < 0.4 && MESAS.length) {
+    const M = MESAS[Math.floor(Math.random() * MESAS.length)], a = rand(0, 6.28), d = M.volcano ? rand(0.4, 0.72) * M.r : Math.sqrt(Math.random()) * M.r * 0.7;   // (not down in the crater)
+    return [M.x + Math.cos(a) * d, M.z + Math.sin(a) * d];
+  }
+  if (r < 0.8 && boulders.length) {
+    const s = boulders[Math.floor(Math.random() * boulders.length)];
+    const ox = s.c.x - ISLE_MID.x, oz = s.c.z - ISLE_MID.z, l = Math.hypot(ox, oz) || 1, a = Math.atan2(oz, ox) + rand(-0.5, 0.5), d = s.rad * 0.8 + 0.45;
+    const x = s.c.x + Math.cos(a) * d, z = s.c.z + Math.sin(a) * d;
+    return islandD(x, z) < -1.5 ? [x, z] : null;
+  }
+  if (MESAS.length) {
+    const M = MESAS[Math.floor(Math.random() * MESAS.length)], a = rand(0, 6.28), R = mesaEdge(M, a) + 0.8;
+    const x = M.x + Math.cos(a) * R, z = M.z + Math.sin(a) * R;
+    return islandD(x, z) < -1.5 ? [x, z] : null;
+  }
+  return null;
+}
+// put a box prop exactly here, turned like this
+function placeBox(pr, c, q) {
+  for (let i = 0; i < 8; i++) { pr.pts[i].copy(pr.local[i]).applyQuaternion(q).add(c); pr.prev[i].copy(pr.pts[i]); }
+  boxFrame(pr);
+}
+// scrap all over the island (built with the island: online, the same scrap in the same places for everyone)
+function buildScrap() {
+  const q = new THREE.Quaternion(), e = new THREE.Euler();
+  for (const T of TREES) T.leafColor = T.mats[1].color.clone();   // (for when they grow back after a fire)
+  for (const K of SCRAP_KINDS) {
+    const mat = K.gadget ? null : K.fixed ? baseMaterial(K) : scrapMaterial(K);
+    for (let k = 0, tries = 0; k < K.n && tries < 600; tries++) {
+      // (the mischief: mostly hidden away. Bases: on flat open ground, well apart)
+      const p = K.gadget && Math.random() < 0.75 ? hideSpot() : islandSpot(K.fixed ? -5 : -2); if (!p) continue; const [x, z] = p;
+      if (K.fixed && (MESAS.some(M => Math.hypot(M.x - x, M.z - z) < M.r * 1.35 + 4) || props.some(o => o.scrap && o.scrap.fixed && o.c.distanceTo(V3(x, o.c.y, z)) < 9))) continue;
+      if (Math.hypot(x, z - 5) < (K.fixed ? 6 : 2.5) || (K.gadget ? solids.some(s => !s.noGrab && obbContact(s, V3(x, terrainH(x, z) + 0.3, z), 0.45) > 0) : solids.some(s => !s.noGrab && Math.hypot(s.c.x - x, s.c.z - z) < s.rad + 1.2 + (K.fixed ? 2.5 : 0)))) continue;
+      const pr = addCrate(x, 0, z, K.w, K.h, K.d, K.color, K.mass, K.name);
+      if (mat) pr.mesh.material = mat;
+      else { scene.remove(pr.mesh); pr.mesh = gadgetMesh(K); pr.gadget = K.gadget; }
+      pr.scrap = K; pr.fric = 0.75; pr.bounce = 0.05;
+      e.set(0, rand(0, Math.PI * 2), 0); q.setFromEuler(e);
+      placeBox(pr, V3(x, terrainH(x, z) + K.h / 2 + (K.fixed ? -0.08 : 0.02), z), q);
+      if (K.fixed) { pr.nailed = true; pr.grounded = true; pr.links = new Set(); pr.hp = K.hp; pr.fric = 0.9; }   // (set in the ground)
+      pr.homePts = pr.pts.map(v => v.clone());
+      pr.home = pr.c.clone(); pr.sleep = true;
+      k++;
+    }
+  }
+  placeBase();
+}
+
+// ---------------------------------------------------------------- the props' own models (models/props.glb)
+// To the physics, every piece is still a box. Its model is turned (its longest side along the box's longest)
+// and stretched to fit that box exactly. The island's built before the models arrive, so the pieces start as
+// plain boxes and get dressed once they're in (before anyone can play).
+const PROP_MODELS = {};
+const _pmKey = n => n.replace(/[\s_]+/g, '').toLowerCase();
+function propParts(K) {
+  if (K.parts) return K.parts;
+  const src = PROP_MODELS[_pmKey(K.model)]; if (!src) return null;
+  src.updateMatrixWorld(true);
+  const bb = new THREE.Box3().setFromObject(src), size = bb.getSize(V3()), mid = bb.getCenter(V3());
+  if (K.turn != null) {
+    // (turned round and scaled evenly, keeping its shape: sitting on the ground, in the middle of its box)
+    const M = new THREE.Matrix4().makeScale(K.scale, K.scale, K.scale).multiply(new THREE.Matrix4().makeRotationY(K.turn)).multiply(new THREE.Matrix4().makeTranslation(-mid.x, -mid.y, -mid.z));
+    K.parts = [];
+    src.traverse(o => {
+      if (!o.isMesh) return;
+      const geo = o.geometry.clone().applyMatrix4(o.matrixWorld).applyMatrix4(M);
+      faceOut(geo); geo.computeBoundingSphere();
+      K.parts.push({ geo, mat: toonM({ color: o.material.name ? o.material.color.clone() : col(K.color) }), name: o.material.name || '' });
+    });
+    return K.parts;
+  }
+  const have = [size.x, size.y, size.z], want = [K.w, K.h, K.d], at = [mid.x, mid.y, mid.z];
+  const rank = a => [0, 1, 2].sort((i, j) => a[j] - a[i] || i - j);
+  const rh = rank(have), rw = rank(want), from = [];
+  for (let k = 0; k < 3; k++) from[rw[k]] = rh[k];
+  const sc = [0, 1, 2].map(i => want[i] / Math.max(1e-4, have[from[i]]));
+  // (swapping two axes would turn it inside out, like a mirror: flip it back along its thinnest side)
+  const odd = (from[0] > from[1]) + (from[0] > from[2]) + (from[1] > from[2]);
+  if (odd % 2) sc[rw[2]] *= -1;
+  const r = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
+  for (let i = 0; i < 3; i++) { r[i][from[i]] = sc[i]; r[i][3] = -sc[i] * at[from[i]]; }
+  const M = new THREE.Matrix4().set(...r[0], ...r[1], ...r[2], 0, 0, 0, 1);
+  K.parts = [];
+  src.traverse(o => {
+    if (!o.isMesh) return;
+    const geo = o.geometry.clone().applyMatrix4(o.matrixWorld).applyMatrix4(M);
+    faceOut(geo);
+    geo.computeBoundingSphere();
+    K.parts.push({ geo, mat: toonM({ color: o.material.color.clone() }), name: o.material.name || '' });
+  });
+  return K.parts;
+}
+// (a model scaled by a minus number in Blender comes out inside out: you'd see its inside, all covered by its
+// black outline. Its volume, counted from how its faces wind, comes out negative: turn them all round. Then
+// work its normals out afresh from its faces, so they point out too)
+function faceOut(geo) {
+  const P = geo.attributes.position;
+  if (!geo.index) geo.setIndex([...Array(P.count).keys()]);
+  const I = geo.index.array, a = V3(), b = V3(), c = V3();
+  let vol = 0;
+  for (let t = 0; t < I.length; t += 3) { a.fromBufferAttribute(P, I[t]); b.fromBufferAttribute(P, I[t + 1]); c.fromBufferAttribute(P, I[t + 2]); vol += a.dot(b.cross(c)); }
+  if (vol < 0) for (let t = 0; t < I.length; t += 3) { const k = I[t + 1]; I[t + 1] = I[t + 2]; I[t + 2] = k; }
+  geo.index.needsUpdate = true;
+  geo.computeVertexNormals();
+  return vol < 0;
+}
+function propModel(K) {
+  const parts = propParts(K); if (!parts || !parts.length) return null;
+  const one = p => { const m = outline(new THREE.Mesh(p.geo, p.mat), 0.018); m.castShadow = m.receiveShadow = true; return m; };
+  let mesh;
+  if (parts.length === 1) mesh = one(parts[0]);
+  else {
+    mesh = new THREE.Group();
+    for (const p of parts) { const m = one(p); mesh.add(m); if (K.gadget === 'button' && p.name === 'button') { mesh.userData.cap = m; m.userData.y0 = 0; } }
+  }
+  scene.add(mesh);
+  return mesh;
+}
+// (the models are in: swap every piece's plain box for its model)
+function keepModels(gltf) { gltf.scene.traverse(o => { if (o.parent === gltf.scene) PROP_MODELS[_pmKey(o.name)] = o; }); gltf.scene.updateMatrixWorld(true); }
+function dressScrap() {
+  for (const pr of props) {
+    const K = pr.scrap; if (!K || !K.model) continue;
+    const m = propModel(K); if (!m) continue;
+    m.position.copy(pr.mesh.position); m.quaternion.copy(pr.mesh.quaternion); m.visible = pr.mesh.visible;
+    scene.remove(pr.mesh); pr.mesh = m;
+    pr.burnMat = pr.glowMats = pr.baseCol = null;
+  }
+}
+
+// ---------------------------------------------------------------- boxes and lines
+// does the line from a to b go through box s (a prop or a solid: c, ax/ay/az, h)? How far along (0 to 1), or -1
+const _bsA = V3(), _bsD = V3();
+function segBox(s, a, b) {
+  _bsA.subVectors(a, s.c); _bsD.subVectors(b, a);
+  let t0 = 0, t1 = 1;
+  for (const [A, half] of [[s.ax, s.h.x], [s.ay, s.h.y], [s.az, s.h.z]]) {
+    const po = _bsA.dot(A), pd = _bsD.dot(A);
+    if (Math.abs(pd) < 1e-9) { if (Math.abs(po) > half) return -1; continue; }
+    let ta = (-half - po) / pd, tb = (half - po) / pd;
+    if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+    if (t0 > t1) return -1;
+  }
+  return t0;
+}
+// the first nailed piece (or boulder, or tree trunk) on the line from a to b: [thing, how far along], or null
+function firstInWay(a, b, boulders = true) {
+  let best = null, bt = 2;
+  const check = s => { const t = segBox(s, a, b); if (t >= 0 && t < bt) { bt = t; best = s; } };
+  for (const pr of props) if (pr.nailed || pr.group) check(pr);
+  if (boulders) for (const s of solids) if (!s.noGrab) check(s);
+  return best ? [best, bt] : null;
+}
+// is something nailed up over p (a roof)? The piece, or null
+const _bcv = V3();
+function roofOver(p, up = 14) {
+  _bcv.set(p.x, p.y + up, p.z);
+  let best = null, bt = 2;
+  for (const pr of props) {
+    if (!(pr.nailed || pr.group) || Math.abs(pr.c.x - p.x) > pr.rad || Math.abs(pr.c.z - p.z) > pr.rad || pr.c.y < p.y) continue;
+    const t = segBox(pr, p, _bcv); if (t >= 0 && t < bt) { bt = t; best = pr; }
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------- welding, prying, breaking loose
+// A piece only welds on if it's touching something: the ground, a boulder, or another welded piece. Each
+// welded piece remembers what it's welded to. Knock one loose (or burn it) and anything no longer joined to
+// the ground, through other pieces, comes loose too and falls.
+const _bwq = V3();
+// points all over a box: its corners, the middles of its edges and faces, and its middle
+// (points over its surface, no more than about 0.35 m apart: so a big piece, like the base's pillars and slab,
+// counts as touching wherever you put something against it, not just at its corners and middles)
+function boxSamples(pr) {
+  const out = [], n = v => Math.min(14, Math.max(1, Math.ceil(v * 2 / 0.35))), nx = n(pr.h.x), ny = n(pr.h.y), nz = n(pr.h.z);
+  for (let i = 0; i <= nx; i++) for (let j = 0; j <= ny; j++) for (let k = 0; k <= nz; k++) {
+    if (i > 0 && i < nx && j > 0 && j < ny && k > 0 && k < nz) continue;   // (just its surface)
+    out.push(pr.c.clone().addScaledVector(pr.ax, (i / nx * 2 - 1) * pr.h.x).addScaledVector(pr.ay, (j / ny * 2 - 1) * pr.h.y).addScaledVector(pr.az, (k / nz * 2 - 1) * pr.h.z));
+  }
+  return out;
+}
+// what a piece is touching: the ground (or a boulder), and which welded pieces
+function touching(pr) {
+  const S = boxSamples(pr), res = { ground: false, pieces: new Set(), groups: new Set() };
+  for (const p of S) {
+    if (islandD(p.x, p.z) < 0.3 && p.y < terrainH(p.x, p.z) + 0.15) { res.ground = true; break; }
+    if (solids.some(s => !s.noGrab && s.c.distanceTo(p) < s.rad + 0.3 && obbContact(s, p, 0.12) > 0)) { res.ground = true; break; }
+  }
+  for (const o of props) {
+    if (o === pr || !(o.nailed || (o.group && o.group !== pr.group)) || o.gone || o.c.distanceTo(pr.c) > o.rad + pr.rad + 0.3) continue;
+    if (S.some(p => obbContact(o, p, 0.12) > 0) || boxSamples(o).some(p => obbContact(pr, p, 0.12) > 0)) (o.group ? res.groups.add(o.group) : res.pieces.add(o));
+  }
+  return res;
+}
+// weld it where it is. Returns false (and does nothing) if it isn't touching anything. (force: a friend
+// welded it, online: weld it whatever)
+function nail(pr, mine, force) {
+  if (pr.gone) return false;
+  boxFrame(pr);
+  const T = touching(pr);
+  // (against something that's flying: it's part of that now, see gadgets.js)
+  if (T.groups.size) { joinGroup(pr, [...T.groups][0], mine); return true; }
+  if (!T.ground && !T.pieces.size && !force) return false;
+  if (CARRY.pr === pr) CARRY.pr = null;
+  for (const h of hands) if (h.pr === pr) h.pr = null;
+  pr.held = false; pr.heldBy = null; pr.netT = 0; pr.mineT = 0; pr.debris = 0;
+  pr.nailed = true; pr.sleep = true; pr.hp = pieceHP(pr);
+  pr.grounded = T.ground || (force && !T.pieces.size);
+  pr.links = T.pieces;
+  for (const o of T.pieces) (o.links || (o.links = new Set())).add(pr);
+  for (let i = 0; i < 8; i++) pr.prev[i].copy(pr.pts[i]);
+  sfx('thing', 'tree', pr.c); setTimeout(() => sfx('thing', 'tree', pr.c), 110);
+  for (let i = 0; i < 6; i++) fxPart('ember', pr.c, { life: 0.3, vel: V3(rand(-1, 1), rand(0.5, 1.5), rand(-1, 1)).normalize().multiplyScalar(4), grav: 14, s0: 0.5, s1: 0.1, color: 0xfff0a0 });   // (sparks)
+  if (mine && NET.on) netSend({ t: 'nail', i: props.indexOf(pr), p: pr.pts.flatMap(q => [r3(q.x), r3(q.y), r3(q.z)]) });
+  return true;
+}
+function detach(pr) {
+  pr.nailed = false; pr.grounded = false;
+  if (pr.links) for (const o of pr.links) o.links && o.links.delete(pr);
+  pr.links = new Set();
+}
+// anything welded that's no longer joined to the ground falls
+function collapse() {
+  const held = new Set(), todo = props.filter(pr => pr.nailed && pr.grounded);
+  for (const pr of todo) held.add(pr);
+  while (todo.length) { const pr = todo.pop(); for (const o of pr.links || []) if (o.nailed && !held.has(o)) { held.add(o); todo.push(o); } }
+  for (const pr of props) if (pr.nailed && !held.has(pr)) { detach(pr); wake(pr); }
+}
+// it comes loose (v: flung this fast, this way). mine: tell everyone
+function unnail(pr, mine, v) {
+  if (pr.group) {   // (off something flying)
+    leaveGroup(pr); wake(pr);
+    if (v) flingProp(pr, v);
+    if (mine && NET.on) netSend({ t: 'unnail', i: props.indexOf(pr), v: v ? [r3(v.x), r3(v.y), r3(v.z)] : undefined });
+    return;
+  }
+  if (!pr.nailed) return;
+  detach(pr); wake(pr);
+  if (v) flingProp(pr, v);
+  if (mine && NET.on) netSend({ t: 'unnail', i: props.indexOf(pr), v: v ? [r3(v.x), r3(v.y), r3(v.z)] : undefined });
+  collapse();
+}
+// Battered by a disaster (a meteor, a bomb, the tornado, the wind, the wave): a welded piece takes a beating
+// and, once it's had enough (its hp: metal lasts much longer than wood), it's torn loose. So a well-built
+// shelter lasts a while, and wears down. (Online, the host keeps count, and says when one comes loose)
+const pieceHP = pr => (pr.scrap && pr.scrap.hp) || 150;
+const DENT = col(0x6a6a6a);
+function batter(pr, dmg, v) {
+  if (!(pr.nailed || pr.group) || pr.gone) return;
+  pr.glow = Math.min(1, (pr.glow || 0) + 0.4 + dmg / 50);   // (it glows red while it's taking a beating)
+  if (Math.random() < 0.5) fxPart('chunk', pr.c, { life: 0.5, vel: V3(rand(-1, 1), rand(1, 2), rand(-1, 1)).multiplyScalar(3), grav: 14, s0: 0.5, s1: 0.2, color: pr.scrap ? pr.scrap.color : 0x888888 });
+  if (NET.on && !isHost()) return;
+  if (pr.gadget === 'bomb') { lightFuse(pr, 0.3 + Math.random() * 0.3, true); return; }   // (a bomb: it goes off)
+  if (pr.hp == null) pr.hp = pieceHP(pr);
+  pr.hp -= dmg;
+  const m = ownMat(pr); if (m && !(pr.fire > 0)) m.color.copy(pr.baseCol).lerp(DENT, 0.65 * clamp(1 - pr.hp / pieceHP(pr), 0, 1));   // (darker, more battered)
+  if (pr.scrap && pr.scrap.fixed) pr.hp = Math.max(pr.hp, 1);   // (a base: chipped, never knocked loose)
+  if (pr.hp <= 0) unnail(pr, true, v);
+}
+// (a piece's own copy of its material, to darken it: burnt, battered)
+const ownMat = pr => {
+  if (!pr.mesh.material) return null;
+  if (!pr.burnMat) { pr.burnMat = pr.mesh.material = pr.mesh.material.clone(); pr.baseCol = pr.burnMat.color.clone(); }
+  return pr.burnMat;
+};
+// (a piece being damaged glows red, fading once it stops)
+function glowMats(pr) {
+  if (pr.glowMats) return pr.glowMats;
+  const out = [];
+  if (pr.mesh.material) { const m = ownMat(pr); if (m && m.emissive) out.push(m); }
+  else pr.mesh.traverse(o => { if (o.material && o.material.emissive) { o.material = o.material.clone(); out.push(o.material); } });
+  return (pr.glowMats = out);
+}
+function updateGlow(dt) {
+  const w = 0.8 + 0.2 * Math.sin(performance.now() * 0.025);
+  for (const pr of props) {
+    if (!(pr.glow > 0)) continue;
+    pr.glow = Math.max(0, pr.glow - dt * 1.8);
+    const k = pr.gone ? 0 : Math.min(1, pr.glow) * w;
+    for (const m of glowMats(pr)) m.emissive.setRGB(0.9 * k, 0.06 * k, 0.03 * k);
+  }
+}
+// (from a friend online)
+function netNail(m) {
+  const pr = props[m.i]; if (!pr || pr.type !== 'box') return;
+  for (let k = 0; k < 8; k++) pr.pts[k].set(m.p[k * 3], m.p[k * 3 + 1], m.p[k * 3 + 2]);
+  boxFrame(pr); nail(pr, false, true);
+}
+function netUnnail(m) { const pr = props[m.i]; if (pr) unnail(pr, false, m.v ? V3(...m.v) : null); }
+
+// ---------------------------------------------------------------- holding a piece, and welding it
+// Grab a piece of scrap (hold right click) and it floats in front of you, wherever you aim. Q spins it, T
+// tips it over, the mouse wheel moves it nearer or further. E welds it there. Let go and it drops.
+const BUILD = { ghost: null, canWeld: false, checkT: 0, failT: 0, pry: null, pryT: 0 };
+const CARRY = { pr: null, dist: 2, q: new THREE.Quaternion() };
+const _byq = new THREE.Quaternion(), _btq = new THREE.Quaternion(), _bcq = new THREE.Quaternion(), _bcc = V3(), _bcdir = V3(), _bcpt = V3(), _bup = V3(0, 1, 0), _brt = V3(1, 0, 0);
+const yawQ = (yaw, out) => out.setFromAxisAngle(_bup, yaw);
+function startCarry(pr) {
+  if (CARRY.pr || pr.nailed || pr.gone) return false;
+  CARRY.pr = pr; pr.held = true; pr.heldBy = playerBody; pr.netT = 0; wake(pr);
+  boxFrame(pr);
+  CARRY.dist = clamp(cam.target.distanceTo(pr.c), 1.3 + pr.rad * 0.6, 4.5);
+  // (its turn is kept relative to the way you're facing, so it turns with you)
+  CARRY.q.copy(yawQ(cam.yaw, _byq).invert()).multiply(pr.q);
+  BUILD.checkT = 0;
+  return true;
+}
+function dropCarry() {
+  const pr = CARRY.pr; CARRY.pr = null;
+  if (!pr || pr.nailed) return;
+  pr.held = false; pr.heldBy = null; pr.lastBy = playerBody; pr.grace = 0.6; pr.noBody = 0.3; pr.sleep = false;
+}
+// one frame of carrying: it glides to where you're aiming
+function carry(dt) {
+  const pr = CARRY.pr;
+  if (hit('turn')) CARRY.q.premultiply(_btq.setFromAxisAngle(_bup, Math.PI / 4));
+  if (hit('tilt')) CARRY.q.premultiply(_btq.setFromAxisAngle(_brt, Math.PI / 4));
+  if (mouse.wheel) { CARRY.dist = clamp(CARRY.dist - mouse.wheel * 0.25, 1.3 + pr.rad * 0.4, 5); mouse.wheel = 0; }
+  _bcdir.subVectors(cam.target, camera.position).normalize();
+  _bcc.copy(cam.target).addScaledVector(_bcdir, CARRY.dist);
+  _bcc.y = Math.max(_bcc.y, terrainH(_bcc.x, _bcc.z) + 0.03);
+  _bcq.copy(yawQ(cam.yaw, _byq)).multiply(CARRY.q);
+  const k = 1 - Math.exp(-16 * dt), keep = H / Math.max(dt, H);
+  for (let i = 0; i < 8; i++) {
+    _bcpt.copy(pr.local[i]).applyQuaternion(_bcq).add(_bcc);
+    const p = pr.pts[i], was = pr.prev[i].copy(p);
+    p.lerp(_bcpt, k);
+    was.lerpVectors(p, was, keep);   // (so it flies on at the speed it was going if you let go)
+  }
+  boxFrame(pr);
+  pr.noBody = 0.3;
+}
+
+function updateBuild(dt) {
+  if (CARRY.pr && (!held('grab') || body.limp || !ME.alive || CARRY.pr.gone || CARRY.pr.nailed)) dropCarry();
+  if (!ME.alive || body.limp) return;
+  const chest = shoulderMid(body.pos, _bwq);
+  if (CARRY.pr) {
+    carry(dt);
+    const pr = CARRY.pr;
+    if ((BUILD.checkT -= dt) < 0) { BUILD.checkT = 0.2; const T = touching(pr); BUILD.canWeld = T.ground || T.pieces.size > 0; }
+    BUILD.failT -= dt;
+    let keys = `${keyName(BINDS.turn[0])}: spin · ${keyName(BINDS.tilt[0])}: tip over · wheel: nearer / further`;
+    if (pr.gadget === 'bomb') {
+      keys = pr.fuse > 0 ? 'THROW IT! (fling it and let go)' : `${keyName(BINDS.punch[0])}: light the fuse · ` + keys;
+      if (hit('punch') && !(pr.fuse > 0)) lightFuse(pr, FUSE_T, true);
+    }
+    if (pr.gadget === 'thruster') keys = 'it pushes the way the yellow arrow points · ' + keys;
+    P.hint = BUILD.failT > 0 ? 'It has to touch the ground, a boulder, or something welded!' : BUILD.canWeld ? `${keyName(BINDS.build[0])}: weld it · ${keys}` : `Put it against something to weld it · ${keys}`;
+    if (hit('build')) {
+      if (nail(pr, true)) P.regrab = true;
+      else { BUILD.failT = 1.6; sfx('thing', 'ground', pr.c); }
+    }
+    return;
+  }
+  if (P.seat) return;
+  // (standing on a welded button: it's pressed)
+  for (const pr of props) {
+    if (pr.gadget !== 'button' || pr.gone || !(pr.nailed || pr.group) || pr.c.distanceTo(body.pos[7]) > 2) continue;
+    const on = [11, 12].some(i => obbContact(pr, body.pos[i], body.R[i] + 0.06) > 0);
+    if (on && !pr.stood) trigger(pr, true);
+    pr.stood = on;
+  }
+  // (empty hands, looking at a welded piece close by: pry it off. Or a seat: sit on it; a button: press it)
+  if (!holding() && ((BUILD.pryT -= dt) < 0 || hit('build'))) {
+    BUILD.pryT = 0.15; BUILD.pry = null;
+    const a = aimAt(null, 4), it = a && a[2];
+    if (it && !(it.scrap && it.scrap.fixed) && (it.nailed || it.group || it.gadget === 'seat' || it.gadget === 'button') && it.c.distanceTo(chest) < 3.2) BUILD.pry = it;
+  }
+  const it = !holding() && BUILD.pry;
+  if (it && !it.gone && it.c.distanceTo(chest) < 3.2) {
+    const g = it.gadget, what = g === 'seat' ? 'sit down' : g === 'button' ? 'press it' : (it.nailed || it.group) ? 'pry it off' : null;
+    if (what && (!P.hint || P.hint.startsWith('Hold'))) P.hint = `${keyName(BINDS.build[0])}: ${what}`;
+    if (what && hit('build')) {
+      if (g === 'seat') sitDown(it);
+      else if (g === 'button') trigger(it, true);
+      else { unnail(it, true); sfx('thing', 'tree', it.c); }
+    }
+  }
+}
+
+// what you're looking at, close by: where the line from the camera first hits the ground, something solid,
+// or a piece. [point, normal, the piece (or null)], or null
+const _bray = V3(), _brp = V3();
+function aimAt(skip, far = 7) {
+  const from = camera.position;
+  _bray.subVectors(cam.target, from); const dTarget = _bray.length(); _bray.divideScalar(dTarget || 1);
+  const reach = far + 1;
+  const near = props.filter(pr => pr !== skip && pr.type === 'box' && !pr.held && !pr.gone && pr.c.distanceTo(cam.target) < reach + pr.rad);
+  const nearS = solids.filter(s => !s.noGrab && s.c.distanceTo(cam.target) < reach + s.rad);
+  for (let d = Math.max(0, dTarget - 0.6); d < dTarget + far; d += 0.07) {
+    _brp.copy(from).addScaledVector(_bray, d);
+    if (islandD(_brp.x, _brp.z) < 0 && _brp.y < terrainH(_brp.x, _brp.z)) return [_brp.clone(), V3(0, 1, 0), null];
+    for (const pr of near) if (Math.abs(pr.c.x - _brp.x) < pr.rad && Math.abs(pr.c.z - _brp.z) < pr.rad && obbContact(pr, _brp, 0) > 0) return [_brp.clone(), CN.clone(), pr];
+    for (const s of nearS) if (Math.abs(s.c.x - _brp.x) < s.rad && Math.abs(s.c.z - _brp.z) < s.rad && obbContact(s, _brp, 0) > 0) return [_brp.clone(), CN.clone(), null];
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- fire
+// Wood burns: a burning piece burns away to nothing (BURN_T seconds), a tree burns black (TREE_BURN_T). Fire
+// spreads to anything wooden close by, and it hurts. Water puts it out.
+const woody = pr => pr.scrap && !pr.scrap.metal && !pr.gone;
+function ignite(thing) {
+  if (thing.gadget === 'bomb') { if (!thing.gone) lightFuse(thing, 0.8 + Math.random() * 0.6, false); return; }   // (fire and a bomb...)
+  if (thing.fire > 0 || thing.burnt) return;
+  if (thing.pts) return;   // (pieces don't burn: not wood, not metal)
+  thing.fire = 0.001;
+}
+function burnAway(pr) {
+  if (pr.group) leaveGroup(pr, true);
+  if (P.seat === pr) P.seat = null;
+  pr.fuse = 0; pr.thrust = 0;
+  const was = pr.nailed; if (was) detach(pr);
+  if (CARRY.pr === pr) dropCarry();
+  pr.fire = 0; pr.gone = true; pr.mesh.visible = false; pr.held = false;
+  for (const h of hands) if (h.pr === pr) h.pr = null;
+  fxDust(pr.c, 1);
+  const c = pr.c.clone();
+  for (let i = 0; i < 8; i++) { pr.pts[i].copy(pr.local[i]).add(c).setY(-300 + pr.local[i].y); pr.prev[i].copy(pr.pts[i]); }
+  boxFrame(pr); pr.sleep = true;
+  if (was) collapse();
+}
+const CHAR = col(0x2a2220);
+function updateFire(dt) {
+  updateGlow(dt);
+  updateFire.t = (updateFire.t || 0) - dt;
+  const spread = updateFire.t < 0; if (spread) updateFire.t = 0.5;
+  const hp = hip();
+  for (const pr of props) {
+    if (!(pr.fire > 0)) continue;
+    // (in the water: out it goes)
+    if (pr.c.y < waterH(pr.c.x, pr.c.z)) { pr.fire = 0; fxPart('puff', pr.c, { life: 0.6, s0: 0.8, s1: 0.2, vel: V3(0, 2, 0), color: 0xdddddd }); continue; }
+    pr.fire += dt;
+    const bm = ownMat(pr); if (bm) bm.color.copy(pr.baseCol).lerp(CHAR, Math.min(1, pr.fire / BURN_T));
+    if (Math.random() < dt * 22) { const p = pr.pts[Math.floor(Math.random() * 8)].clone().lerp(pr.c, Math.random()); fxPart('fire', p, { life: rand(0.35, 0.7), s0: rand(0.5, 0.9), s1: 0.1, fade: true, vel: V3(rand(-0.3, 0.3), rand(1.5, 2.5), rand(-0.3, 0.3)), color: Math.random() < 0.5 ? 0xff7a1a : 0xffc93a }); }
+    if (ME.alive && Math.abs(pr.c.x - hp.x) < pr.rad + 1 && obbContact(pr, hp, 0.75) > 0) hurt(16 * dt, 'fire');
+    if (spread && pr.fire > 1.5) {
+      for (const o of props) if (o !== pr && woody(o) && !(o.fire > 0) && o.c.distanceTo(pr.c) < pr.rad + o.rad * 0.6) ignite(o);
+      for (const T of TREES) if (!T.fire && !T.burnt && Math.hypot(T.x - pr.c.x, T.z - pr.c.z) < 2.2 && pr.c.y < T.top) ignite(T);
+    }
+    if (pr.fire > BURN_T) burnAway(pr);
+  }
+  for (const T of TREES) {
+    if (!(T.fire > 0)) continue;
+    T.fire += dt;
+    const k = Math.min(1, T.fire / (TREE_BURN_T * 0.7));
+    T.mats.forEach(m => m.color.lerp(CHAR, dt * 0.25));
+    if (T.fire > TREE_BURN_T * 0.7) T.meshes.forEach((m, i) => { if (i) m.visible = false; });
+    if (Math.random() < dt * 30 * (1 - Math.max(0, T.fire - TREE_BURN_T * 0.8) / (TREE_BURN_T * 0.2))) fxPart('fire', V3(T.x + rand(-1, 1) * T.r * (1 - k * 0.6), rand(T.y0 + 0.3, T.top), T.z + rand(-1, 1) * T.r * (1 - k * 0.6)), { life: rand(0.4, 0.8), s0: rand(0.7, 1.4), s1: 0.1, fade: true, vel: V3(0, rand(2, 3.5), 0), color: Math.random() < 0.5 ? 0xff7a1a : 0xffc93a });
+    if (ME.alive && Math.hypot(hp.x - T.x, hp.z - T.z) < T.r * 0.9 && hp.y < T.top + 0.5) hurt(14 * dt, 'fire');
+    if (spread && T.fire > 2) {
+      for (const o of TREES) if (o !== T && !o.fire && !o.burnt && Math.hypot(o.x - T.x, o.z - T.z) < T.r + o.r + 0.6) ignite(o);
+      for (const o of props) if (woody(o) && !(o.fire > 0) && Math.hypot(o.c.x - T.x, o.c.z - T.z) < T.r + 0.8 && o.c.y < T.top + 0.5) ignite(o);
+    }
+    if (T.fire > TREE_BURN_T) { T.fire = 0; T.burnt = true; }
+  }
+}
+
+// ---------------------------------------------------------------- between rounds
+// (CALM: the trees grow back, and new scrap washes up where burnt or lost pieces were. What you've built stays)
+function freshScrap() {
+  for (const T of TREES) {
+    T.fire = 0; T.burnt = false;
+    T.meshes.forEach(m => { m.visible = true; });
+    T.mats[0].color.set(0x9b6234); T.mats[1].color.copy(T.leafColor);
+  }
+  for (const pr of props) {
+    pr.fire = 0; pr.fuse = 0; pr.thrust = 0;
+    if (pr.burnMat) pr.burnMat.color.copy(pr.baseCol);
+    if (pr.nailed) pr.hp = pieceHP(pr);   // (patched up)
+    if (!pr.scrap || (!pr.gone && islandD(pr.c.x, pr.c.z) < 0.5 && pr.c.y > SEA.base)) continue;
+    if (pr.nailed) detach(pr);
+    if (pr.group) leaveGroup(pr, true);
+    pr.gone = false; pr.mesh.visible = true; pr.held = false;
+    for (let i = 0; i < 8; i++) { pr.pts[i].copy(pr.homePts[i]); pr.prev[i].copy(pr.pts[i]); }
+    boxFrame(pr); pr.sleep = true;
+  }
+}
+// (a loose piece that's fallen into the sea sinks: gone till next round)
+function scrapInSea() {
+  for (const pr of props) {
+    if (!pr.scrap || pr.gone || pr.nailed || pr.held || pr.sleep) continue;
+    if (islandD(pr.c.x, pr.c.z) > 0.5 && pr.c.y < waterH(pr.c.x, pr.c.z) - 0.3) { fxSplash(pr.c, 1); burnAway(pr); }
+  }
+}

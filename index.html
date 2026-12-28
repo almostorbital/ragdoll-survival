@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Ragdoll Survival</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="hud" class="hidden">
+  <!-- you: your health, big, bottom left (and your damage %, a bar under it) -->
+  <div id="bl">
+  <div id="hpWrap"><div class="ring"><span id="youFace"></span></div>
+    <div class="col"><div class="num"><span id="hp">100</span></div>
+      <div class="hpbar"><div class="bar"><i id="hpFill"></i></div></div>
+      <div class="dmgbar"><span>KNOCKBACK</span><div class="bar"><i id="dmgfill"></i></div><b id="dmg">0%</b></div></div>
+    <div class="name">HEALTH</div></div>
+  </div>
+  <!-- the round, top middle -->
+  <div id="round"><div id="roundNum">ROUND 1</div><div id="roundName">NEXT DISASTER IN</div><div id="roundClock">0:10</div><div id="roundTip"></div></div>
+  <!-- everyone, and how many disasters they've survived, top right -->
+  <div id="players"></div>
+  <!-- the controls, bottom right (H to show or hide; filled in by controls.js, with your keys) -->
+  <div id="help"></div>
+  <div id="prompt"></div>
+  <div id="deadMsg" style="display:none"></div>
+</div>
+<div id="wind" style="display:none"><span class="label">GUST!</span></div>
+<div id="comics"></div>
+<div id="nametags" style="display:none"></div>
+<div id="banners"></div>
+<div id="countdown"></div>
+<div id="slash"></div>
+
+<div id="overlay">
+  <div class="box">
+    <h1><span class="w1">RAGDOLL</span><span class="w2">SURVIVAL</span></h1>
+    <p class="tag" id="modeTag">Survive the disasters on a tiny island!</p>
+    <p class="pausedOnly" id="pauseScore"></p>
+    <p id="loading">Loading…</p>
+    <p id="netStatus" style="display:none"></p>
+    <button id="play" style="display:none">PLAY</button>
+    <div class="smalls"><button id="controlsBtn" class="small">CONTROLS</button><button id="onlineBtn" class="small">PLAY ONLINE</button></div>
+    <div class="keys" id="keyList"></div>
+    <div class="sounds"><button id="sfxBtn" class="tiny"></button><button id="musicBtn" class="tiny"></button></div>
+  </div>
+  <div id="controlsPanel"></div>
+  <div id="onlinePanel"></div>
+</div>
+
+<script src="three.min.js"></script>
+<script src="js/lib/GLTFLoader.js?v=1"></script>
+<!-- plain scripts sharing globals, in dependency order -->
+<script src="js/core.js?v=1"></script>
+<script src="js/sound.js?v=1"></script>
+<script src="js/ocean.js?v=1"></script>
+<script src="js/world.js?v=1"></script>
+<script src="js/props.js?v=1"></script>
+<script src="js/body.js?v=1"></script>
+<script src="js/player.js?v=1"></script>
+<script src="js/fighters.js?v=1"></script>
+<script src="js/nature.js?v=1"></script>
+<script src="js/fx.js?v=1"></script>
+<script src="js/controls.js?v=1"></script>
+<script src="js/net.js?v=1"></script>
+<script src="js/rounds.js?v=1"></script>
+<script src="js/disasters.js?v=1"></script>
+<script src="js/build.js?v=1"></script>
+<script src="js/gadgets.js?v=1"></script>
+<script src="js/zombies.js?v=1"></script>
+<script src="js/more-disasters.js?v=1"></script>
+<script src="js/ui.js?v=1"></script>
+<script src="js/touch.js?v=1"></script>
+<script src="js/main.js?v=1"></script>
+<script>buildOnline();</script>
+</body>
+</html>
