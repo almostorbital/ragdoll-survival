@@ -246,7 +246,7 @@ function respawnProp(pr) {
 // rocks lying all over the island, little to huge: pebbles you can swing about, rocks you can lift over your
 // head, and big ones that take everything you've got just to drag
 function buildProps() {
-  const kinds = [[0.18, 0.28, 16], [0.32, 0.5, 19], [0.6, 0.8, 9], [0.9, 1.2, 5]];   // [smallest, biggest, how many]
+  const kinds = [[0.18, 0.28, 7], [0.32, 0.5, 8], [0.6, 0.8, 4], [0.9, 1.2, 2]];   // [smallest, biggest, how many]
   const placed = [];
   for (const [lo, hi, n] of kinds) {
     for (let k = 0, tries = 0; k < n && tries < 400; tries++) {

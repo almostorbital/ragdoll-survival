@@ -248,7 +248,7 @@ function buildScenery() {
   const trunkM = mat(0x9b6234), leafMs = [0x4fc24a, 0x3fae3f, 0x6ad65a].map(c => mat(c));
     const clear = (x, z, r) => solids.every(s => s.noGrab || Math.hypot(s.c.x - x, s.c.z - z) > s.rad + r);
   let trees = 0, rocks = 0;
-  for (let tries = 0; tries < 4000 && rocks < 22; tries++) {
+  for (let tries = 0; tries < 4000 && rocks < 9; tries++) {
     const p = islandSpot(-2.5); if (!p) continue;
     const [x, z] = p, edge = -islandD(x, z);
     if (edge < 2.5 || (edge > 9 && tries % 2)) continue;   // (mostly round the edge, plenty further in)
@@ -272,7 +272,7 @@ function buildScenery() {
       TREES.push(T);
       const box = addBox(x, y0 + h / 2, z, 0.4 * s, h, 0.4 * s, 0); box.mesh.visible = false;   // (its trunk, to bump into)
       trees++;
-    } else if (rocks < 22 && clear(x, z, 3)) {
+    } else if (rocks < 9 && clear(x, z, 3)) {
       // a big boulder (too big to pick up: climb on it, or bash someone into it)
       const w = rand(1.6, 2.8), h = w * rand(0.55, 0.8), d = w * rand(0.8, 1.1), ry = Math.random() * 3;
       const rock = new THREE.Mesh(rockGeometry(w, h, d), rockMat());
