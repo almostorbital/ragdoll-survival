@@ -45,7 +45,9 @@ function hostRound() {
 function sendRound() { netSend({ t: 'round', n: ROUND.n, ph: ROUND.phase, k: ROUND.kinds, s: ROUND.seed, el: roundT(), x: ROUND.next }); }
 function pickDisasters(n, last) {
   const all = Object.keys(DISASTERS);
-  const r = trueRandom, one = () => { let k; do k = all[Math.floor(r() * all.length)]; while (last.includes(k) && all.length > 1); return k; };
+  // (a rare one, like the nuke, only comes up now and then, and not in the first couple of rounds)
+  const r = trueRandom, ok = k => !last.includes(k) && (!DISASTERS[k].rare || (n >= 3 && r() < DISASTERS[k].rare));
+  const one = () => { let k, tries = 0; do k = all[Math.floor(r() * all.length)]; while (!ok(k) && ++tries < 50); return k; };
   const a = one();
   if (n >= 5 && r() < 0.45) {
     const pals = DISASTER_PAIRS[a] || [];
@@ -140,6 +142,7 @@ function comeBack() {
 
 // ---------------------------------------------------------------- every frame
 function updateRound(dt) {
+  if (LOBBY.in && !NET.on) ROUND.start += dt * 1000;   // (on your own in the lobby: the clock waits for you)
   hostRound();
   const t = roundT();
   for (const D of ROUND.D) D.update(t, dt);

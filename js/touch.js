@@ -1,7 +1,9 @@
 // TOUCH CONTROLS: for phones and tablets (they turn on the first time the screen's touched, and the keyboard
 // help goes away). A joystick on the left (put your thumb down anywhere on the left half: it appears there;
 // push it right out to run), drag anywhere else to look about, and buttons on the right: PUNCH, KICK, JUMP,
-// GRAB (hold it) and FLOP (hold it). A pause button, top
+// GRAB (tap: you keep holding on till you tap it again) and FLOP (hold it). For building, more buttons come up
+// when they're any use: USE (weld it, pry it off, sit, press, switch on: E), and while you're holding a piece,
+// SPIN and TIP (Q and T) and NEAR / FAR (the mouse wheel). A pause button, top
 // left. They work by pressing the same keys you've got the actions on (see BINDS in core.js), so the rest of
 // the game doesn't know the difference.
 'use strict';
@@ -13,7 +15,14 @@ const TOUCH_BTNS = [
   ['jump', 'JUMP', ''],
   ['grab', 'GRAB', ''],
   ['flop', 'FLOP', 'small'],
+  ['build', 'USE', 'bld'],
+  ['turn', 'SPIN', 'small hold'],
+  ['tilt', 'TIP', 'small hold'],
+  ['near', 'NEAR', 'small hold wheel'],
+  ['far', 'FAR', 'small hold wheel'],
 ];
+// (what the hints call each key, on a phone: the button's name)
+const TOUCH_NAMES = { punch: 'PUNCH', kick: 'KICK', jump: 'JUMP', grab: 'GRAB', flop: 'FLOP', build: 'USE', turn: 'SPIN', tilt: 'TIP' };
 const codeFor = a => BINDS[a] && (BINDS[a][0] || BINDS[a][1]);
 
 function buildTouch() {
@@ -28,7 +37,11 @@ function buildTouch() {
     const a = b.dataset.a;
     b.addEventListener('touchstart', e => {
       e.preventDefault(); e.stopPropagation();
+      if (a === 'near' || a === 'far') { mouse.wheel += a === 'near' ? 2 : -2; b.classList.add('down'); setTimeout(() => b.classList.remove('down'), 120); return; }
       const c = codeFor(a); if (!c) return;
+      if (a === 'grab') {   // (a toggle: no need to keep a thumb on it while you aim and weld)
+        const on = !TOUCH.grab; TOUCH.grab = on; keys[c] = on; if (on) pressed.add(c); b.classList.toggle('down', on); return;
+      }
       keys[c] = true; pressed.add(c); b.classList.add('down');
       for (const t of e.changedTouches) TOUCH.held.set(t.identifier, { c, b });
     }, { passive: false });
@@ -98,6 +111,12 @@ function updateTouch() {
     TOUCH.wasStick = !!S;
   }
   $('touch').classList.toggle('playing', playing);
+  // (building: USE when there's something to do with it, SPIN / TIP / NEAR / FAR while you're holding a piece)
+  const carrying = !!(typeof CARRY !== 'undefined' && CARRY.pr);
+  const T = $('touch');
+  T.classList.toggle('carrying', carrying);
+  T.classList.toggle('canUse', carrying || !!(typeof BUILD !== 'undefined' && BUILD.pry) || !!P.seat || !!(typeof LOBBY !== 'undefined' && LOBBY.near));
+  if (TOUCH.grab && (!ME.alive || playerBody.limp)) { TOUCH.grab = false; const c = codeFor('grab'); if (c) keys[c] = false; T.querySelector('[data-a="grab"]').classList.remove('down'); }
   // the camera follows where you're facing: swinging round behind you (faster while you're moving). Not while
   // you're dragging to look about yourself, or for a moment after.
   const now = performance.now(), dt = Math.min(0.05, (now - (TOUCH.lastT || now)) / 1000); TOUCH.lastT = now;

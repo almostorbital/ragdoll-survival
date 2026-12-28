@@ -444,7 +444,7 @@ function updateBuild(dt) {
     const pr = CARRY.pr;
     if ((BUILD.checkT -= dt) < 0) { BUILD.checkT = 0.2; const T = touching(pr); BUILD.canWeld = T.ground || T.pieces.size > 0; }
     BUILD.failT -= dt;
-    let keys = `${keyName(BINDS.turn[0])}: spin · ${keyName(BINDS.tilt[0])}: tip over · wheel: nearer / further`;
+    let keys = `${keyName(BINDS.turn[0])}: spin · ${keyName(BINDS.tilt[0])}: tip over · ${typeof TOUCH !== 'undefined' && TOUCH.on ? 'NEAR / FAR' : 'wheel'}: nearer / further`;
     if (pr.gadget === 'bomb') {
       keys = pr.fuse > 0 ? 'THROW IT! (fling it and let go)' : `${keyName(BINDS.punch[0])}: light the fuse · ` + keys;
       if (hit('punch') && !(pr.fuse > 0)) lightFuse(pr, FUSE_T, true);
@@ -455,7 +455,8 @@ function updateBuild(dt) {
       if (hit('punch')) trigger(pr, true);
     }
     if (pr.gadget === 'balloon') keys = 'it holds you up: jump! · let go and it floats away · ' + keys;
-    P.hint = BUILD.failT > 0 ? 'It has to touch the ground, a boulder, or something welded!' : BUILD.canWeld ? `${keyName(BINDS.build[0])}: weld it · ${keys}` : `Put it against something to weld it · ${keys}`;
+    if (typeof TOUCH !== 'undefined' && TOUCH.on && pr.gadget !== 'fan' && pr.gadget !== 'bomb') keys = '';   // (on a phone, the buttons say it)
+    P.hint = BUILD.failT > 0 ? 'It has to touch the ground, a boulder, or something welded!' : BUILD.canWeld ? `${keyName(BINDS.build[0])}: weld it` + (keys ? ' · ' + keys : '') : 'Put it against something to weld it' + (keys ? ' · ' + keys : '');
     if (hit('build')) {
       if (nail(pr, true)) P.regrab = true;
       else { BUILD.failT = 1.6; sfx('thing', 'ground', pr.c); }

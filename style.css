@@ -814,3 +814,41 @@ body.touch #foes { position: fixed; top: 10px; left: 50%; transform: translateX(
 #wind { top: 128px !important; }
 #roundTip { max-width: 300px; margin: 4px auto 0; font-size: 13px; font-weight: 800; color: var(--ink); opacity: 0.85; line-height: 1.25; }
 #roundTip:empty { display: none; }
+
+/* touch: the building buttons. USE (weld, pry, sit, press, switch on) comes up when there's something to use;
+   SPIN, TIP, NEAR and FAR while you're holding a piece: a block of four, left of KICK */
+#touch .tb.bld, #touch .tb.hold { display: none; }
+#touch.canUse .tb.bld { display: flex; right: 228px; bottom: 236px; width: 80px; height: 80px; font-size: 17px; background: linear-gradient(#5ae0c0, #1fb090); }
+#touch.carrying .tb.hold { display: flex; }
+#touch .tb { align-items: center; justify-content: center; }
+#touch [data-a="turn"] { right: 230px; bottom: 20px; background: linear-gradient(#ffd86a, #f0a81a); }
+#touch [data-a="tilt"] { right: 230px; bottom: 86px; background: linear-gradient(#ffd86a, #f0a81a); }
+#touch [data-a="near"] { right: 296px; bottom: 86px; background: linear-gradient(#7aa8d8, #4a78b0); }
+#touch [data-a="far"] { right: 296px; bottom: 20px; background: linear-gradient(#7aa8d8, #4a78b0); }
+/* (holding a piece, FLOP moves up out of the way) */
+#touch.carrying [data-a="flop"] { right: 228px; bottom: 150px; }
+body.touch #prompt { bottom: auto; top: 96px; font-size: 14px; }
+@media (max-height: 520px) {
+  #touch.canUse .tb.bld { right: 108px; bottom: 166px; width: 58px; height: 58px; font-size: 13px; }
+  #touch [data-a="turn"] { right: 186px; bottom: 12px; }
+  #touch [data-a="tilt"] { right: 186px; bottom: 70px; }
+  #touch [data-a="near"] { right: 244px; bottom: 70px; }
+  #touch [data-a="far"] { right: 244px; bottom: 12px; }
+  #touch.carrying [data-a="flop"] { right: 190px; bottom: 128px; }
+  body.touch #prompt { top: 104px; font-size: 12px; }
+}
+
+/* YOUR LOCKER (in the lobby: see lobby.js): your colour, and the hats you've picked up */
+#lockerPanel { display: none; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 20; width: min(560px, 92vw); max-height: 88vh; overflow: auto;
+  background: #fff8ec; border: 5px solid var(--ink); border-radius: 22px; box-shadow: 0 8px 0 var(--ink); padding: 18px 22px; font-family: var(--font); color: var(--ink); text-align: center; }
+#lockerPanel h2 { margin: 0 0 8px; font-size: 26px; letter-spacing: 2px; }
+#lockerPanel h3 { margin: 12px 0 6px; font-size: 15px; letter-spacing: 1px; opacity: .7; }
+#lockerPanel .sw { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; }
+#lockerPanel .sw button { aspect-ratio: 1; border: 4px solid var(--ink); border-radius: 50%; cursor: pointer; }
+#lockerPanel .sw button.on { outline: 4px solid #ffb52a; outline-offset: 2px; }
+#lockerPanel .hats { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+#lockerPanel .hats button, #lockerDone { font: 900 14px var(--font); letter-spacing: 1px; padding: 8px 12px; border: 4px solid var(--ink); border-radius: 12px; background: #fff; cursor: pointer; box-shadow: 0 3px 0 var(--ink); }
+#lockerPanel .hats button.on { background: #ffd86a; }
+#lockerPanel p { margin: 8px 0 0; font-size: 14px; }
+#lockerDone { margin-top: 16px; background: linear-gradient(#5ae0c0, #1fb090) !important; color: #fff; font-size: 18px; padding: 10px 34px; text-shadow: 2px 2px 0 var(--ink); }
+@media (max-height: 520px) { #lockerPanel { padding: 10px 14px; } #lockerPanel .sw { gap: 5px; } #lockerPanel h2 { font-size: 20px; } }

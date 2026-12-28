@@ -211,7 +211,7 @@ function buildOcean() {
   OCEAN_U.hTex.value = heightTex; OCEAN_U.hMin.value.set(x0, z0); OCEAN_U.hSize.value.set(w * cell, h * cell);
 
   const m = new THREE.ShaderMaterial({ uniforms: OCEAN_U, vertexShader: OCEAN_VS, fragmentShader: OCEAN_FS, transparent: true, depthWrite: false });
-  const near = new THREE.PlaneGeometry(320, 320, 340, 340); near.rotateX(-Math.PI / 2);
+  const NS = PHONE ? 200 : 340, near = new THREE.PlaneGeometry(320, 320, NS, NS); near.rotateX(-Math.PI / 2);
   oceanNear = new THREE.Mesh(near, m); oceanNear.position.set(0, 0, 2); oceanNear.renderOrder = 1; oceanNear.frustumCulled = false;
   scene.add(oceanNear);
   // (far out: a ring round the near sheet, out to the horizon)

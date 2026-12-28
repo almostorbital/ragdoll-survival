@@ -30,12 +30,13 @@ const rightOf = (yaw, v = V3()) => v.set(Math.cos(yaw), 0, -Math.sin(yaw));
 // (smoothing the edges (antialias) is costly on a big screen, and the black outlines keep the edges looking
 // clean anyway: so it's only on for smaller screens. And on a sharp phone or laptop screen, no more than 1.5
 // pixels per pixel: it looks the same, and it's a lot less to draw)
-const PIXEL_RATIO = Math.min(devicePixelRatio, 1.5);
+const PHONE = matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, innerHeight) < 600;   // (a phone: less to draw)
+const PIXEL_RATIO = Math.min(devicePixelRatio, PHONE ? 1.25 : 1.5);
 const renderer = new THREE.WebGLRenderer({ antialias: innerWidth * innerHeight * PIXEL_RATIO * PIXEL_RATIO < 2.2e6 });
 renderer.setPixelRatio(PIXEL_RATIO);
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = PHONE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.NoToneMapping;   // (cartoon: flat, bright colours straight through)
 document.body.appendChild(renderer.domElement);
@@ -166,6 +167,8 @@ const held = a => typeof playing !== 'undefined' && playing && BINDS[a].some(c =
 const hit = a => typeof playing !== 'undefined' && playing && BINDS[a].some(c => c && pressed.has(c));
 // a key's name, to show you (KeyF: F; Mouse0: Left click…)
 function keyName(code) {
+  // (on a phone: the button's name)
+  if (typeof TOUCH !== 'undefined' && TOUCH.on && code) for (const a in TOUCH_NAMES) if (BINDS[a] && BINDS[a].includes(code)) return TOUCH_NAMES[a];
   const named = { Mouse0: 'Left click', Mouse1: 'Middle click', Mouse2: 'Right click', Mouse3: 'Mouse back', Mouse4: 'Mouse forward',
     Space: 'Space', ShiftLeft: 'Shift', ShiftRight: 'Right Shift', ControlLeft: 'Ctrl', ControlRight: 'Right Ctrl', AltLeft: 'Alt', AltRight: 'Right Alt',
     ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Enter: 'Enter', Tab: 'Tab', Backquote: '`', CapsLock: 'Caps Lock' };
