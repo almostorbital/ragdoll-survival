@@ -120,9 +120,11 @@ const SKY_LOOKS = {
   zombies: [0x1a1238, 0x8a4a8a, 0.85],    // (a purple night)
   acid: [0x283a0e, 0xb0d840, 0.75],       // (acid green)
   nuke: [0x5a3418, 0xffb060, 0.7],        // (a hazy orange)
-  lava: [0x380a04, 0xff5a1a, 0.9],        // (red, lit from below)
+  lava: [0x380a04, 0xff5a1a, 0.9],
+  blizzard: [0x8c98aa, 0xe2e8f0, 0.9],   // (grey and white: a white-out)        // (red, lit from below)
 };
 const _skyT = col(0x000000), _skyL = col(0x000000), _cloudBase = col(0xffffff), _cloudE = col(0x8a9bb0);
+const _snowFog = col(0xe8eef4);
 function updateSkyLook(dt) {
   // (the sky turns to this disaster's colours, and back to blue after)
   const kinds = ROUND.phase === 'disaster' ? ROUND.kinds || [] : [], L = kinds.map(k => SKY_LOOKS[k]).find(Boolean);
@@ -139,7 +141,8 @@ function updateSkyLook(dt) {
   HEMI.intensity = 0.55 * (1 - LIGHT.dark * 0.35) + LIGHT.flash;
   scene.fog.color.copy(HORIZON).lerp(SKY_U.tintLow.value, tk * 0.75).lerp(col(0x55606e), LIGHT.dark * 0.8);
   scene.fog.far = 220 - LIGHT.dark * 110;
-  OCEAN_U.fogColor.value = scene.fog.color; OCEAN_U.fogFar.value = scene.fog.far;
+  if (SNOW.fog > 0) { scene.fog.color.lerp(_snowFog, SNOW.fog * 0.85); scene.fog.far = Math.max(48, scene.fog.far - SNOW.fog * 160); scene.fog.near = Math.min(60, scene.fog.far * 0.1 + 60 * (1 - SNOW.fog)); } else scene.fog.near = 60;   // (the blizzard: a white-out)
+  OCEAN_U.fogColor.value = scene.fog.color; OCEAN_U.fogFar.value = scene.fog.far; OCEAN_U.fogNear.value = scene.fog.near;
 }
 
 // ---------------------------------------------------------------- the disasters
@@ -590,4 +593,5 @@ DISASTERS.hurricane = {
 function updateDisasterLooks(dt) {
   updateSkyLook(dt);
   drawRain(dt);
+  updateBlizzard(dt);
 }

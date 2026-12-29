@@ -542,7 +542,7 @@ function buildIsland() {
   const lg = new THREE.BufferGeometry();
   lg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   lg.setAttribute('color', new THREE.Float32BufferAttribute(colr, 3));
-  lg.setIndex(tris); lg.computeVertexNormals();
+  lg.setIndex(tris); lg.computeVertexNormals(); ISLE.lawnGeo = lg;   // (the snow lies on the same web: see blizzard.js)
   const lawn = new THREE.Mesh(lg, toonM({ vertexColors: true }));
   lawn.receiveShadow = true; scene.add(lawn); solidMeshes.push(lawn);
 

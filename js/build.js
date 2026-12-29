@@ -29,6 +29,7 @@ const SCRAP_KINDS = [
   // (the user's traffic cone, from "cone prop": 0.3 of the model's size (its whole size, with its modifiers: 2.2 m wide, 2.8 m tall). Plastic: acid doesn't eat it)
   { name: 'cone', model: 'Cylinder', turn: 0, scale: 0.3, w: 0.67, h: 0.84, d: 0.67, mass: 0.8, color: 0xff7a1a, n: 6, metal: true, hp: 120 },
   // gadgets (see gadgets.js)
+  { name: 'dynamite', w: 0.56, h: 0.25, d: 0.27, mass: 0.8, color: 0xd8322a, n: 6, gadget: 'bomb', hp: 80 },   // (goes off like a bomb; in a blizzard, it leaves a fire: see blizzard.js)
   { name: 'bomb', model: 'bomb', w: 0.79, h: 0.46, d: 0.46, mass: 1.5, color: 0x2a2a34, n: 5, metal: true, gadget: 'bomb', hp: 100 },
   { name: 'thruster', model: 'thruster', w: 0.6, h: 0.46, d: 0.6, mass: 2, color: 0xd04a3a, n: 4, metal: true, gadget: 'thruster', hp: 300 },
   // (the user's chair and bench, from "game props chair for disasters": turned round so you sit facing out of

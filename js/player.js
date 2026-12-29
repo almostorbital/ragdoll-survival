@@ -55,7 +55,7 @@ function updatePlayer(dt) {
   // what's underfoot: mud is slow and you can't run in it (see nature.js)
   const surf = P.onGround ? surfaceAt(P.pos.x, P.pos.z) : null, SF = surf && SURF[surf];
   const running = held('run') && surf !== 'mud';
-  const speed = (running ? RUN : WALK) * heavy * ready * (SF ? SF.speed : 1) * (P.swim ? 0.55 : P.wade ? 0.7 : 1);
+  const speed = (running ? RUN : WALK) * heavy * ready * (SF ? SF.speed : 1) * (P.swim ? 0.55 : P.wade ? 0.7 : 1) * (1 - SNOW.slow);   // (deep snow: see blizzard.js)
   muddy(playerRig, P, surf === 'mud', dt);
   // speed up and slow down (much less grip in the air)
   const grip = 1 - Math.exp(-(P.onGround ? (SF ? SF.grip : 10) : P.swim ? 3 : 1.5) * dt);

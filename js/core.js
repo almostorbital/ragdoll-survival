@@ -92,10 +92,19 @@ const MUD_NOISE = `
 `;
 const mudSeed = () => ({ value: new THREE.Vector3(Math.random() * 100, Math.random() * 100, Math.random() * 100) });   // (everyone's mud is different)
 
+// (in a blizzard, everything goes white on top: snow lying on it. SNOW_U: how much, 0 to 1. See blizzard.js)
+const SNOW_U = { value: 0 };
+function snowOnTop(sh) {
+  sh.uniforms.snowK = SNOW_U;
+  sh.vertexShader = 'varying vec3 vSnowN;\n' + sh.vertexShader.replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\n  vSnowN = inverseTransformDirection(transformedNormal, viewMatrix);');
+  sh.fragmentShader = 'uniform float snowK; varying vec3 vSnowN;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.96, 1.0), smoothstep(0.4, 0.75, normalize(vSnowN).y) * snowK);');
+}
 function toonM(o = {}) {
   const opts = Object.assign({ gradientMap: TOON_RAMP }, o);
   delete opts.roughness; delete opts.metalness;
-  return new THREE.MeshToonMaterial(opts);
+  const m = new THREE.MeshToonMaterial(opts);
+  m.onBeforeCompile = snowOnTop;
+  return m;
 }
 const mat = color => toonM({ color: col(color) });
 

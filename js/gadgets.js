@@ -36,7 +36,12 @@ function gadgetMesh(K) {
   const g = new THREE.Group(), add = (geo, color, x = 0, y = 0, z = 0, th = 0.025) => {
     const m = outline(new THREE.Mesh(geo, toonM({ color: col(color) })), th); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m;
   };
-  if (K.gadget === 'bomb') {
+  if (K.name === 'dynamite') {
+    // three red sticks taped together, with a fuse out of one end (its box: 0.56 x 0.25 x 0.27)
+    for (const [y, z] of [[-0.05, -0.068], [-0.05, 0.068], [0.065, 0]]) { const s = add(new THREE.CylinderGeometry(0.066, 0.066, 0.5, 12), 0xd8322a, -0.02, y, z, 0.018); s.rotation.z = Math.PI / 2; }
+    for (const x of [-0.15, 0.11]) { const b = add(new THREE.CylinderGeometry(0.15, 0.15, 0.05, 14), 0x2a2a30, x, 0, 0, 0.012); b.rotation.z = Math.PI / 2; b.scale.set(1, 1, 0.86); }   // (the tape)
+    const fuse = add(new THREE.CylinderGeometry(0.014, 0.014, 0.12, 5), 0xd8c08a, 0.27, 0.1, 0, 0.01); fuse.rotation.z = -1.0;
+  } else if (K.gadget === 'bomb') {
     add(new THREE.SphereGeometry(0.27, 16, 12), 0x2a2a34);
     add(new THREE.CylinderGeometry(0.08, 0.09, 0.08, 10), 0x6a6a74, 0, 0.27, 0);
     const fuse = add(new THREE.CylinderGeometry(0.02, 0.02, 0.14, 5), 0xd8c08a, 0.03, 0.36, 0, 0.012); fuse.rotation.z = -0.4;
@@ -252,6 +257,7 @@ function explode(pr, at, mine) {
   vanish(pr);
   const R = BOMB_R, s = 1.2;
   fxExplosion(at, s); zombieBlast(at, R);
+  if (SNOW.on) makeBonfire(at);   // (in a blizzard: it leaves a fire burning, to keep warm by)
   if (waterH(at.x, at.z) > at.y - 0.5) fxSplash(at, 4);
   const d = hip().distanceTo(at);
   FX.shake = Math.max(FX.shake, clamp(1 - d / 35, 0, 1) * 0.9);

@@ -843,3 +843,14 @@ body.touch #prompt { bottom: auto; top: 96px; font-size: 14px; }
 /* the credits for models made by other people (on the menu) */
 #overlay .credits { margin: 10px 0 0; font-size: 11px; opacity: .6; }
 #overlay .credits a { color: inherit; }
+
+/* the blizzard: your warmth (see blizzard.js), and frost creeping in round the screen as you get cold */
+#warmWrap { position: relative; padding: 16px 14px 10px; background: rgba(255,255,255,.85); border: 3px solid var(--ink); border-radius: 14px; margin-bottom: 6px; }
+#warmWrap .name { position: absolute; top: -14px; left: 12px; background: #4aa8e8; color: #fff; font-weight: 900; font-size: 13px; letter-spacing: 2px; padding: 3px 10px; border-radius: 8px; border: 3px solid var(--ink); }
+#warmWrap .bar { width: 130px; height: 16px; border: 3px solid var(--ink); border-radius: 8px; background: #cfe6ff; overflow: hidden; }
+#warmWrap i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #ff8a2a, #ffd23a); transition: width .25s; border-radius: 5px; }
+#warmWrap.freezing { animation: shake .35s infinite; }
+#warmWrap.freezing .bar { background: #8fc8ff; }
+#frost { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 3;
+  background: radial-gradient(ellipse at center, rgba(210,235,255,0) 45%, rgba(200,230,255,.55) 75%, rgba(240,250,255,.95) 100%); }
+#warmWrap.hidden { display: none; }
