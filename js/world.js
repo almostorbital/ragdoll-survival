@@ -106,10 +106,6 @@ function resolve(p, prev, n, depth, bounce, fric) {
 let lastSolid = null;
 function collideWorld(p, prev, r, bounce = 0.1, fric = 0.8) {
   let ground = 0;
-  // (the frozen sea, in a blizzard: you can walk on it)
-  if (SNOW.frozen && p.y < SNOW.iceY + r && p.y > SNOW.iceY - 1.5 && islandD(p.x, p.z) > -0.3) {
-    CN.set(0, 1, 0); resolve(p, prev, CN, SNOW.iceY + r - p.y, bounce, 0.35); ground = 1; lastSolid = ISLAND;
-  }
   // the island's lawn, hills and all (and its cliffs, just below the edge)
   if (p.y < TERRAIN_MAX + r && p.y > -ISLAND_DEPTH) {
     const D = islandD(p.x, p.z);   // (how far out past the edge)
@@ -156,8 +152,7 @@ function groundAt(x, y, z, up = 0.45, extra) {
   let best = -Infinity; groundSolid = null;
   if (onIsland(x, z)) {
     const h = terrainH(x, z);
-    if (y + up >= h - 2) { best = h; groundSolid = ISLAND; }
-  } else if (SNOW.frozen && y + up >= SNOW.iceY - 2) { best = SNOW.iceY; groundSolid = ISLAND;   // (the frozen sea: see blizzard.js)   // (-2: if a fast fall carried you just past the top in one step, you still land)
+    if (y + up >= h - 2) { best = h; groundSolid = ISLAND; }   // (-2: if a fast fall carried you just past the top in one step, you still land)
   }
   const check = s => {
     if (Math.abs(x - s.c.x) > s.rad || Math.abs(z - s.c.z) > s.rad) return;
@@ -576,7 +571,7 @@ function buildIsland() {
     bi.push(n, n + 1, n + 2, n + 1, n + 3, n + 2);
   }
   const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(band, 3)); bg.setIndex(bi); bg.computeVertexNormals();
-  scene.add(new THREE.Mesh(bg, toonM({ color: col(0x4fae35), side: THREE.DoubleSide })));
+  scene.add(new THREE.Mesh(bg, toonM({ color: col(0x8a6a58), side: THREE.DoubleSide })));   // (rock: no green border round the edge. The user's call)
   buildMesaCliffs();
   buildGrassBits();
 }
@@ -584,11 +579,11 @@ function buildIsland() {
 // The plateaus' cliffs: the same rock as the island's sea cliffs (craggy, outlined), with the same green lip of
 // turf at the top, hung round each one's edge. (The ground itself is a sheer step there: see terrainHFull)
 function buildMesaCliffs() {
-  const rockM = toonM({ color: col(0x8a6a58) }), turfM = toonM({ color: col(0x4fae35), side: THREE.DoubleSide }), topM = toonM({ vertexColors: true, side: THREE.DoubleSide });
+  const rockM = toonM({ color: col(0x8a6a58) }), turfM = toonM({ vertexColors: true, side: THREE.DoubleSide }), lipTop = col(0x8fe060).lerp(col(0x5cc644), 0.5), lipRock = col(0x8a6a58), topM = toonM({ vertexColors: true, side: THREE.DoubleSide });
   const topHi = col(0x8fe060), topLo = col(0x5cc644), topWarm = col(0xa8d84a);
   for (const M of MESAS) {
     const n = Math.ceil(M.r * Math.PI * 2 / 0.35), rows = Math.max(7, Math.ceil(M.h / 0.6));
-    const rp = [], ri = [], tp = [], ti = [];
+    const rp = [], ri = [], tp = [], ti = [], tc = [];
     for (let k = 0; k <= n; k++) {
       const a = k / n * Math.PI * 2, R = mesaEdge(M, a), ca = Math.cos(a), sa = Math.sin(a);
       const top = terrainH(M.x + ca * (R - 0.45), M.z + sa * (R - 0.45)), foot = terrainH(M.x + ca * (R + 0.6), M.z + sa * (R + 0.6)) - 0.6;
@@ -600,17 +595,19 @@ function buildMesaCliffs() {
         rp.push(M.x + ca * out, y, M.z + sa * out);
       }
       // the turf's lip, over the top of the face
+      // (grass over the top, to the very edge; then rock down over the face: no green border. The user's call)
       const lip = R + 0.04;
-      tp.push(M.x + ca * (R - 0.5), top + 0.03, M.z + sa * (R - 0.5), M.x + ca * lip, top + 0.02, M.z + sa * lip, M.x + ca * (lip + 0.02), top - 0.32, M.z + sa * (lip + 0.02));
+      tp.push(M.x + ca * (R - 0.5), top + 0.03, M.z + sa * (R - 0.5), M.x + ca * lip, top + 0.02, M.z + sa * lip, M.x + ca * (lip + 0.01), top - 0.0, M.z + sa * (lip + 0.01), M.x + ca * (lip + 0.02), top - 0.32, M.z + sa * (lip + 0.02));
+      for (const c of [lipTop, lipTop, lipRock, lipRock]) tc.push(c.r, c.g, c.b);
       if (k < n) {
         for (let j = 0; j < rows; j++) { const A = k * (rows + 1) + j, B = A + rows + 1; ri.push(A, B, A + 1, B, B + 1, A + 1); }   // (facing out)
-        const A = k * 3, B = A + 3; ti.push(A, B, A + 1, B, B + 1, A + 1, A + 1, B + 1, A + 2, B + 1, B + 2, A + 2);
+        const A = k * 4, B = A + 4; for (let e = 0; e < 3; e++) ti.push(A + e, B + e, A + e + 1, B + e, B + e + 1, A + e + 1);
       }
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3)); g.setIndex(ri); g.computeVertexNormals();
     const face = new THREE.Mesh(g, rockM); face.receiveShadow = face.castShadow = true;
     scene.add(outline(face, 0.08)); solidMeshes.push(face);
-    const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3)); tg.setIndex(ti); tg.computeVertexNormals();
+    const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3)); tg.setAttribute('color', new THREE.Float32BufferAttribute(tc, 3)); tg.setIndex(ti); tg.computeVertexNormals();
     scene.add(new THREE.Mesh(tg, turfM));
     // its grassy top: rings out from the middle to the turf's lip
     const cp = [], cc = [], ci = [], NR = Math.ceil(M.r / 0.4), c = new THREE.Color();
@@ -650,7 +647,7 @@ function buildGrassBits() {
       }
     }
   }
-  tufts.count = n; scene.add(tufts);
+  tufts.count = n; scene.add(tufts); ISLE.tufts = tufts;   // (hidden under the snow in a blizzard: see blizzard.js)
 }
 
 function buildWorld() {

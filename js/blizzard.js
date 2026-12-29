@@ -10,11 +10,9 @@
 //   THE SNOW     piles up deep, layer on layer, slowing you right down. It drifts: banked up against the
 //                cliffs, trees and rocks, in long ridges across the wind. Shelter in the lee of a big drift and
 //                the wind can't reach you. Everyone leaves tracks in it (snowed over again slowly).
-//   THE ICE      the sea freezes over: you can walk out on it, and out there, frozen into it, is driftwood:
-//                more fuel for the fire. When the blizzard ends it melts: don't be out on it then.
 'use strict';
 
-const SNOW = { on: false, depth: 0, slow: 0, fog: 0, ice: 0, frozen: false, iceY: -4, sheet: null, data: null, tex: null, W: 0, D: 0, x0: 0, z0: 0, sx: 0, sz: 0, dirty: false };
+const SNOW = { on: false, depth: 0, slow: 0, fog: 0, sheet: null, data: null, tex: null, W: 0, D: 0, x0: 0, z0: 0, sx: 0, sz: 0, dirty: false };
 const EMBERS = [];
 ME.warm = 100;
 const SNOW_MAX = 0.55;   // (how deep it gets, on the flat: drifts are up to twice that)
@@ -46,15 +44,23 @@ function buildSnowSheet() {
   const n = g.attributes.normal, fl = new Float32Array(n.count);
   for (let i = 0; i < n.count; i++) fl[i] = n.getY(i);
   g.setAttribute('sflat', new THREE.BufferAttribute(fl, 1));
+  const deep = new Float32Array(n.count);
+  for (let i = 0; i < n.count; i++) {
+    const x = pos[i * 3], z = pos[i * 3 + 2], h = pos[i * 3 + 1];
+    let drop = 0;
+    for (let a = 0; a < 8; a++) { const px = x + Math.cos(a * 0.785) * 0.7, pz = z + Math.sin(a * 0.785) * 0.7; drop = Math.max(drop, onIsland(px, pz) ? Math.abs(terrainH(px, pz) - h) : 9); }
+    deep[i] = Math.min(clamp(-islandD(x, z) / 1.2, 0, 1), clamp(1 - (drop - 0.3) / 0.5, 0, 1));
+  }
+  g.setAttribute('sdeep', new THREE.BufferAttribute(deep, 1));
   const U = { trail: { value: SNOW.tex }, sMin: { value: new THREE.Vector2(x0, z0) }, sSize: { value: new THREE.Vector2(sx, sz) }, depth: { value: 0 }, texel: { value: new THREE.Vector2(1 / W, 1 / D) } };
-  const m = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: TOON_RAMP });
+  const m = new THREE.MeshToonMaterial({ color: 0xffffff, emissive: 0x8a9098, gradientMap: TOON_RAMP });   // (white, even in its shade)
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
-    sh.vertexShader = 'uniform sampler2D trail; uniform vec2 sMin, sSize; uniform float depth; attribute float sflat; varying vec2 vSuv; varying float vFlat;\n' +
+    sh.vertexShader = 'uniform sampler2D trail; uniform vec2 sMin, sSize; uniform float depth; attribute float sflat, sdeep; varying vec2 vSuv; varying float vFlat;\n' +
       sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         vSuv = (position.xz - sMin) / sSize; vFlat = sflat;
         vec4 tt = texture2D(trail, vSuv);
-        transformed.y += depth * (0.25 + 1.75 * tt.g) * (1.0 - 0.85 * tt.r) - 0.03;`);
+        transformed.y += depth * sdeep * (0.25 + 1.75 * tt.g) * (1.0 - 0.85 * tt.r) + 0.02;`);
     sh.fragmentShader = 'uniform sampler2D trail; uniform vec2 texel; varying vec2 vSuv; varying float vFlat;\n' +
       sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
         if (vFlat < 0.6) discard;
@@ -63,7 +69,7 @@ function buildSnowSheet() {
         float tz = texture2D(trail, vSuv + vec2(0.0, texel.y)).r - texture2D(trail, vSuv - vec2(0.0, texel.y)).r;
         float gx = texture2D(trail, vSuv + vec2(texel.x * 4.0, 0.0)).g - texture2D(trail, vSuv - vec2(texel.x * 4.0, 0.0)).g;
         float gz = texture2D(trail, vSuv + vec2(0.0, texel.y * 4.0)).g - texture2D(trail, vSuv - vec2(0.0, texel.y * 4.0)).g;
-        vec3 c = mix(vec3(0.92, 0.95, 1.0), vec3(0.5, 0.62, 0.86), tr * 0.9);   // (trodden: packed down, blue in its shadow)
+        vec3 c = mix(vec3(1.0), vec3(0.66, 0.76, 0.92), tr * 0.85);   // (trodden: packed down, blue in its shadow)
         c *= 1.0 + clamp(tx * 1.6 + tz * 1.1, -0.5, 0.5) * 0.5;                 // (a print's walls: one lit, one shaded)
         c = mix(c, vec3(1.0), clamp(length(vec2(tx, tz)) * 2.0 - tr, 0.0, 1.0) * 0.25);   // (the snow pushed up round it)
         c *= 1.0 + clamp((gx * 0.8 + gz * 0.6) * 3.0, -0.25, 0.12);             // (the drifts' slopes: shaded on one side)
@@ -121,8 +127,7 @@ function snowOverTracks(by) {
 function clearSnow() {
   if (SNOW.data) { SNOW.data.fill(0); SNOW.dirty = true; SNOW.tex.needsUpdate = true; }
   if (SNOW.sheet) SNOW.sheet.visible = false;
-  SNOW.depth = 0; SNOW.slow = 0; SNOW.fog = 0; SNOW.ice = 0; SNOW.frozen = false; SNOW_U.value = 0;
-  OCEAN_U.ice.value = 0;
+  SNOW.depth = 0; SNOW.slow = 0; SNOW.fog = 0; SNOW_U.value = 0;
 }
 
 // ---------------------------------------------------------------- the snowflakes
@@ -161,7 +166,8 @@ function drawFlakes(dt, k, wind, t) {
 const EMBER_T = 12;
 function leaveEmbers(at) {
   if (!SNOW.on) return;
-  const y = Math.max(onIsland(at.x, at.z) ? terrainH(at.x, at.z) : -99, SNOW.frozen ? SNOW.iceY : -99);
+  if (!onIsland(at.x, at.z)) return;
+  const y = terrainH(at.x, at.z);
   if (at.y - y > 1.5) return;   // (up on something: they just fall away)
   const old = EMBERS.find(E => Math.hypot(E.x - at.x, E.z - at.z) < 0.8);
   if (old) { old.t = 0; return; }
@@ -210,51 +216,19 @@ function fireExposed(pr) {
 // a fire going out (blown out by the wind): a puff of smoke
 function fireOut(pr) { pr.fire = 0; fxPart('puff', pr.c, { life: 0.8, s0: 0.6, s1: 1.4, vel: V3(WIND.dir.x * 3, 1.5, WIND.dir.z * 3), color: 0xbbbbbb }); }
 
-// ---------------------------------------------------------------- driftwood, frozen into the ice
-const DRIFTWOOD = { name: 'driftwood', w: 1.7, h: 0.26, d: 0.3, mass: 1.4, color: 0x8a6a4a, hp: 120 };
-const driftwood = [];
-function freezeInDriftwood(r) {
-  const edge = ISLE.edge; if (!edge || !edge.length) return;
-  const out = V3(), q = new THREE.Quaternion();
-  for (let n = 0, tries = 0; n < 10 && tries < 80; tries++) {
-    const [ex, ez] = edge[Math.floor(r() * edge.length)];
-    islandOut(ex, ez, out); out.y = 0; if (out.lengthSq() < 1e-4) continue; out.normalize();
-    const far = 3 + r() * 9, x = ex + out.x * far, z = ez + out.z * far, a = r() * Math.PI * 2;
-    if (islandD(x, z) < 2) continue;
-    const y = SNOW.iceY + DRIFTWOOD.h / 2 + 0.03;
-    const pr = addCrate(x, y, z, DRIFTWOOD.w, DRIFTWOOD.h, DRIFTWOOD.d, DRIFTWOOD.color, DRIFTWOOD.mass, 'driftwood');
-    pr.scrap = DRIFTWOOD; pr.fric = 0.75; pr.bounce = 0.05;
-    q.setFromAxisAngle(UP, a); placeBox(pr, V3(x, y, z), q);
-    pr.home = pr.c.clone(); pr.homePts = pr.pts.map(v => v.clone()); pr.sleep = true;
-    driftwood.push(pr); n++;
-  }
-}
-function thawDriftwood() {
-  // (the same on every computer: they were added last, so they come off the end of the list)
-  for (const pr of driftwood) {
-    if (CARRY.pr === pr) dropCarry();
-    for (const h of hands) if (h.pr === pr) h.pr = null;
-    if (pr.group) leaveGroup(pr, true);
-    if (pr.nailed) detach(pr);
-    scene.remove(pr.mesh);
-    const i = props.indexOf(pr); if (i >= 0) props.splice(i, 1);
-  }
-  driftwood.length = 0;
-}
-
 // ---------------------------------------------------------------- the disaster
 DISASTERS.blizzard = {
   name: 'BLIZZARD', dur: 50,
   prep: 'A freezing blizzard is coming. Get wood ready for a fire: it takes lots of it, and the wind blows out a small one in the open.',
   make(r) {
     if (!SNOW.sheet) buildSnowSheet();
-    clearSnow(); SNOW.on = true; SNOW.iceY = SEA.base + 0.05; ME.warm = 100;
+    clearSnow(); SNOW.on = true; ME.warm = 100;
     const a0 = r() * Math.PI * 2, wind = V3(Math.cos(a0), 0, Math.sin(a0));
     makeDrifts(wind, r);
     // the gusts, in advance (the same for everyone)
     const gusts = [];
     for (let t = 6; t < 44; ) { const g = 2.5 + r() * 3; gusts.push([t, t + g]); t += g + 4 + r() * 5; }
-    let fillT = 0, stepT = 0, howlT = 0, coldT = 0, upT = 0, was = false, wood = false;
+    let fillT = 0, stepT = 0, howlT = 0, coldT = 0, upT = 0, was = false;
     const melt = t => 1 - smooth(44, 50, t);   // (the end: it stops, and the snow melts away)
     return {
       update(t, dt) {
@@ -273,13 +247,7 @@ DISASTERS.blizzard = {
         SNOW.depth = SNOW_MAX * smooth(2, 30, t) * m;
         SNOW_U.value = smooth(1, 14, t) * m;
         SNOW.fog = k * (g ? 1 : 0.8);
-        LIGHT.want = 0.25 * k;
-        // the sea, freezing over (and the driftwood frozen into it); at the end, thawing
-        SNOW.ice = smooth(3, 13, t) * (1 - smooth(46, 49, t));
-        OCEAN_U.ice.value = SNOW.ice;
-        SEA.waves = 1 - SNOW.ice;
-        SNOW.frozen = SNOW.ice > 0.85;
-        if (SNOW.frozen && !wood) { wood = true; freezeInDriftwood(r); }
+        LIGHT.want = 0.08 * k;
         const S = SNOW.sheet;
         if (S) { S.visible = SNOW.depth > 0.04; S.userData.U.depth.value = SNOW.depth; }
         if ((fillT -= dt) < 0) { fillT = 0.5; if (k > 0.3) snowOverTracks(4); }   // (tracks snow over in half a minute)
@@ -319,8 +287,7 @@ DISASTERS.blizzard = {
         SNOW.on = false; ME.warm = 100;
         clearSnow(); if (flakes) flakes.visible = false;
         for (const E of EMBERS) scene.remove(E.light); EMBERS.length = 0;
-        thawDriftwood();
-        WIND.state = 'calm'; WIND.boost = 1; WIND.t = Infinity; SEA.waves = 1;
+        WIND.state = 'calm'; WIND.boost = 1; WIND.t = Infinity;
         LIGHT.want = 0;
       },
     };
@@ -330,6 +297,7 @@ DISASTERS.blizzard = {
 // ---------------------------------------------------------------- every frame
 function updateBlizzard(dt) {
   updateEmbers(dt);
+  if (ISLE.tufts) ISLE.tufts.visible = SNOW_U.value < 0.3;   // (the grass tufts: under the snow)
   const fr = $('frost');
   if (fr) fr.style.opacity = SNOW.on ? (Math.pow(1 - ME.warm / 100, 1.3) * 0.95).toFixed(3) : 0;
 }

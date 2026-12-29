@@ -32,7 +32,7 @@ function tsunamiBump(x, z) {
   return f + (T.h - f) * Math.exp(s / 6);   // (and a great flood of water behind it, slowly going down)
 }
 // how high the water's surface is at (x, z)
-function waterH(x, z) { if (SNOW.frozen) return SEA.level - 3; return SEA.level + ripple(x, z, SEA.t) + tsunamiBump(x, z); }
+function waterH(x, z) { return SEA.level + ripple(x, z, SEA.t) + tsunamiBump(x, z); }
 
 // which way the water's flowing at (x, z), and how fast (m/s), into out
 function currentAt(x, z, out) {
@@ -128,7 +128,6 @@ const OCEAN_U = {
   shallow: { value: col(0x5ff2dc) }, mid: { value: col(0x29a8ea) }, deep: { value: col(0x1877d6) }, foam: { value: col(0xffffff) }, dark: { value: 0 },
   sky: { value: col(0xbfe9ff) }, sunDir: { value: SUN_DIR.clone().normalize() },
   fogColor: { value: HORIZON }, fogNear: { value: 60 }, fogFar: { value: 220 },
-  ice: { value: 0 },   // (frozen over, in a blizzard: see blizzard.js)
 };
 const OCEAN_VS = `
   uniform float time, level, waves, tsOn, tsFront, tsH, tsTail, tsFlood; uniform vec2 tsDir;
@@ -148,9 +147,7 @@ const OCEAN_VS = `
     gl_Position = projectionMatrix * mv;
   }`;
 const OCEAN_FS = `
-  uniform float time, level, waves, dark, fogNear, fogFar, tsOn, tsFront, tsH, tsTail, tsFlood, ice; uniform vec2 tsDir;
-  float ih(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  float ivn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ih(i), ih(i + vec2(1, 0)), f.x), mix(ih(i + vec2(0, 1)), ih(i + vec2(1, 1)), f.x), f.y); }
+  uniform float time, level, waves, dark, fogNear, fogFar, tsOn, tsFront, tsH, tsTail, tsFlood; uniform vec2 tsDir;
   uniform sampler2D hTex; uniform vec2 hMin, hSize;
   uniform vec3 shallow, mid, deep, foam, fogColor, sky, sunDir;
   varying vec3 vW; varying float vFog;
@@ -194,16 +191,8 @@ const OCEAN_FS = `
     float br = 0.55 + 0.35 * sin(vW.x * 1.3 + time * 2.0) * sin(vW.z * 1.1 - time * 1.6);
     c = mix(c, foam, step(offEdge, br) * step(0.001, offEdge));
     c = mix(c, foam, step(abs(offEdge - br - 0.5), 0.07) * step(0.001, offEdge));
-    if (ice > 0.0) {   // (frozen over: pale blue ice, cracked, with snow blown across it; whiter by the cliffs)
-      vec2 p = vW.xz * 0.18; float n = ivn(p) * 0.6 + ivn(p * 2.3 + 7.0) * 0.4;
-      float crack = 1.0 - smoothstep(0.008, 0.03, abs(n - 0.5));
-      vec3 ic = mix(vec3(0.62, 0.82, 0.93), vec3(0.8, 0.92, 0.98), ivn(p * 0.4 + 3.0));
-      ic = mix(ic, vec3(0.95, 0.97, 1.0), smoothstep(0.55, 0.75, ivn(p * 0.6 + vec2(time * 0.05, 0.0))) * 0.85 + step(offEdge, 1.5) * step(0.001, offEdge) * 0.7);
-      ic = mix(ic, vec3(0.35, 0.55, 0.72), crack * 0.7);
-      c = mix(c, ic, smoothstep(0.0, 1.0, ice * 1.4 - ivn(p * 0.8) * 0.4));
-    }
     c *= 1.0 - dark * 0.55;   // (under a storm)
-    float a = mix(mix(0.7, 1.0, smoothstep(0.0, 2.5, d)), 1.0, ice);
+    float a = mix(0.7, 1.0, smoothstep(0.0, 2.5, d));
     gl_FragColor = vec4(mix(c, fogColor, smoothstep(fogNear, fogFar, vFog)), a);
   }`;
 function buildOcean() {

@@ -36,9 +36,7 @@ const SCRAP_KINDS = [
   { name: 'chair', model: 'wooden chair', turn: -Math.PI / 2, scale: 0.5, w: 0.75, h: 0.99, d: 0.71, seatY: 0.045, seatZ: 0.08, mass: 3, color: 0x8a5a32, n: 3, gadget: 'seat', hp: 200 },
   { name: 'bench', model: 'wooden bench', turn: -Math.PI / 2, scale: 0.5, w: 1.74, h: 0.99, d: 0.71, seatY: 0.045, seatZ: 0.08, mass: 5, color: 0x8a5a32, n: 2, gadget: 'seat', hp: 260 },
   { name: 'fan', model: 'desk fan', turn: 0, scale: 0.0935, w: 0.68, h: 0.9, d: 0.61, mass: 1.2, color: 0x2a64b8, n: 5, metal: true, gadget: 'fan', hp: 200 },   // (blows out of its front, its az: see gadgets.js. The model: "Desk Fan" by Zoinks360, CC BY 4.0, credited in index.html)
-  { name: 'balloon', w: 0.45, h: 0.4, d: 0.45, mass: 0.15, color: 0xe84a6a, n: 14, gadget: 'balloon', hp: 1 },   // (starts flat; blown up, it lifts: see gadgets.js)
   { name: 'button', model: 'button', w: 0.61, h: 0.36, d: 0.61, mass: 0.6, color: 0xe03030, n: 4, metal: true, gadget: 'button', hp: 200 },
-  { name: 'balloon box', model: 'balloon box', turn: 0, scale: 0.6, w: 1.05, h: 0.54, d: 1.32, mass: 2.4, color: 0x8a8c90, n: 3, gadget: 'box', hp: 260 },   // (keeps balloons in: opens and lets them out. The user's model: see gadgets.js)
 ];
 const BURN_T = 14, TREE_BURN_T = 16;
 
