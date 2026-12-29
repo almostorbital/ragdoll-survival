@@ -199,19 +199,20 @@ function dirtTexture() {
 
 // the sky: a big dome, deep blue overhead fading to pale at the horizon, with a warm glow round the sun
 // (dark: how stormy it is, 0 to 1. See disasters.js)
-const SKY_U = { below: { value: col(0x6fb8ff) }, top: { value: col(0x3d9cff) }, horizon: { value: HORIZON }, sun: { value: SUN_DIR }, glow: { value: col(0xfff2cf) }, dark: { value: 0 }, flash: { value: 0 } };
+const SKY_U = { below: { value: col(0x6fb8ff) }, top: { value: col(0x3d9cff) }, horizon: { value: HORIZON }, sun: { value: SUN_DIR }, glow: { value: col(0xfff2cf) }, dark: { value: 0 }, flash: { value: 0 }, tintTop: { value: col(0x000000) }, tintLow: { value: col(0x000000) }, tint: { value: 0 } };
 function buildSky() {
   const m = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: SKY_U,
     vertexShader: 'varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform vec3 below, top, horizon, sun, glow; uniform float dark, flash; varying vec3 vDir;
+    fragmentShader: `uniform vec3 below, top, horizon, sun, glow, tintTop, tintLow; uniform float dark, flash, tint; varying vec3 vDir;
       void main() {
         float h = max(vDir.y, 0.0);
         vec3 c = mix(horizon, top, pow(h, 0.55));
         c = mix(c, below, pow(max(-vDir.y, 0.0), 0.7));   // (and down below the island, more sky)
         float s = max(dot(normalize(vDir), sun), 0.0);
         c += glow * (step(0.9992, s) * 1.5 + pow(s, 30.0) * 0.25) * (1.0 - dark);   // (a solid cartoon sun, and a soft glow)
+        c = mix(c, mix(tintLow, tintTop, pow(h, 0.6)), tint);   // (each disaster its own sky: see SKY_LOOKS in disasters.js)
         c = mix(c, vec3(0.16, 0.18, 0.24) * (0.8 + 0.4 * h), dark * 0.85);   // (storm clouds over everything)
         c += vec3(0.9, 0.92, 1.0) * flash;   // (lightning)
         gl_FragColor = vec4(c, 1.0);
@@ -224,8 +225,9 @@ function buildSky() {
 
 // puffy clouds drifting by
 const clouds = [];
+const CLOUD_M = toonM({ color: col(0xffffff), emissive: col(0x8a9bb0), emissiveIntensity: 0.6 });
 function buildClouds() {
-  const m = toonM({ color: col(0xffffff), emissive: col(0x8a9bb0), emissiveIntensity: 0.6 });
+  const m = CLOUD_M;
   for (let i = 0; i < 24; i++) {
     const g = new THREE.Group();
     const n = 4 + Math.floor(Math.random() * 4);

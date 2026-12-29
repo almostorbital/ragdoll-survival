@@ -487,7 +487,7 @@ function boxUnder(bal) {
   }
   return null;
 }
-function storeBalloon(bal, box, mine) {
+function storeBalloon(bal, box, mine, quiet) {
   if (bal.inBox || bal.gone) return;
   if (CARRY.pr === bal) dropCarry();
   bal.inBox = box; (box.inside = box.inside || []).push(bal);
@@ -495,7 +495,7 @@ function storeBalloon(bal, box, mine) {
   const c = bal.c.clone();
   for (let i = 0; i < 8; i++) { bal.pts[i].copy(bal.local[i]).add(c).setY(-300 + bal.local[i].y); bal.prev[i].copy(bal.pts[i]); }   // (out of the way: it's in the box)
   boxFrame(bal); bal.sleep = true;
-  sfx('pry', box.c);
+  if (!quiet) sfx('pry', box.c);
   if (mine && NET.on) netSend({ t: 'store', i: props.indexOf(bal), b: props.indexOf(box) });
 }
 function openBox(b) {

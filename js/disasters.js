@@ -111,14 +111,33 @@ function drawRain(dt) {
 // how dark and stormy it is (0 to 1): the sky, the sea and the light
 const HEMI = scene.children.find(o => o.isHemisphereLight);
 const LIGHT = { dark: 0, want: 0, flash: 0 };
+// each disaster's sky: [high up, down by the horizon, how much]
+const SKY_LOOKS = {
+  tsunami: [0x2e4a66, 0x86a4b4, 0.7],     // (grey-blue, a storm at sea)
+  meteors: [0x2a1034, 0xff7a3a, 0.85],    // (a burning red dusk)
+  tornado: [0x334234, 0x9cb488, 0.8],     // (that sickly green)
+  hurricane: [0x22262e, 0x56606c, 0.85],  // (black storm)
+  zombies: [0x1a1238, 0x8a4a8a, 0.85],    // (a purple night)
+  acid: [0x283a0e, 0xb0d840, 0.75],       // (acid green)
+  nuke: [0x5a3418, 0xffb060, 0.7],        // (a hazy orange)
+  lava: [0x380a04, 0xff5a1a, 0.9],        // (red, lit from below)
+};
+const _skyT = col(0x000000), _skyL = col(0x000000), _cloudBase = col(0xffffff), _cloudE = col(0x8a9bb0);
 function updateSkyLook(dt) {
+  // (the sky turns to this disaster's colours, and back to blue after)
+  const kinds = ROUND.phase === 'disaster' ? ROUND.kinds || [] : [], L = kinds.map(k => SKY_LOOKS[k]).find(Boolean);
+  const kk = 1 - Math.exp(-1.2 * dt);
+  if (L) { _skyT.setHex(L[0]); _skyL.setHex(L[1]); SKY_U.tintTop.value.lerp(_skyT, kk); SKY_U.tintLow.value.lerp(_skyL, kk); }
+  SKY_U.tint.value += ((L ? L[2] : 0) - SKY_U.tint.value) * kk;
+  const tk = SKY_U.tint.value;
+  CLOUD_M.color.copy(_cloudBase).lerp(SKY_U.tintLow.value, tk * 0.6); CLOUD_M.emissive.copy(_cloudE).lerp(SKY_U.tintTop.value, tk * 0.7);
   LIGHT.dark += (LIGHT.want - LIGHT.dark) * (1 - Math.exp(-1.5 * dt));
   LIGHT.flash = Math.max(0, LIGHT.flash - dt * 4);
   SKY_U.dark.value = LIGHT.dark; SKY_U.flash.value = LIGHT.flash * 0.8;
   OCEAN_U.dark.value = Math.max(0, LIGHT.dark - LIGHT.flash);
   sun.intensity = 0.75 * (1 - LIGHT.dark * 0.7) + LIGHT.flash * 1.2;
   HEMI.intensity = 0.55 * (1 - LIGHT.dark * 0.35) + LIGHT.flash;
-  scene.fog.color.copy(HORIZON).lerp(col(0x55606e), LIGHT.dark * 0.8);
+  scene.fog.color.copy(HORIZON).lerp(SKY_U.tintLow.value, tk * 0.75).lerp(col(0x55606e), LIGHT.dark * 0.8);
   scene.fog.far = 220 - LIGHT.dark * 110;
   OCEAN_U.fogColor.value = scene.fog.color; OCEAN_U.fogFar.value = scene.fog.far;
 }
@@ -300,107 +319,131 @@ DISASTERS.tornado = {
   name: 'TORNADO', dur: 42,
   prep: 'It hunts you down and rips buildings apart. Build thick walls (metal holds best)... or be ready to run.',
   make(r) {
-    const from = r() * Math.PI * 2, salt = r() * 100;
-    const C = V3(ISLE_MID.x + Math.cos(from) * (ISLE_MID.r + 30), 0, ISLE_MID.z + Math.sin(from) * (ISLE_MID.r + 30));
-    const _o = V3(), _v = V3();
-    // the twister: a cartoon funnel, bending and swaying, its bands of wind spiralling up it. Two shells (an
-    // outer pale one, an inner dark one), a dark storm cloud on top, a skirt of dust round its foot, and wreckage
-    // flying round it. (The bend: TW_BEND, the same in the shader and here, so the cloud and the wreckage follow it)
-    const TW_H = 36, twister = new THREE.Group(), funnels = [];
-    const bend = (y, t, o) => { const k = Math.pow(y / TW_H, 1.5) * 4.5; return o.set(Math.sin(y * 0.09 + t * 0.7) * k, 0, Math.cos(y * 0.07 + t * 0.5) * k); };
-    const twU = { time: { value: 0 } };
-    const twMat = (c1, c2, op, spd, n) => new THREE.ShaderMaterial({
-      uniforms: { time: twU.time, c1: { value: col(c1) }, c2: { value: col(c2) }, op: { value: op }, spd: { value: spd }, n: { value: n } },
-      vertexShader: `uniform float time; varying vec2 vUv; varying float vSide;
-        void main() { vUv = uv; vec3 p = position; float k = pow(p.y / ${TW_H.toFixed(1)}, 1.5) * 4.5;
-          p.x += sin(p.y * 0.09 + time * 0.7) * k; p.z += cos(p.y * 0.07 + time * 0.5) * k;
-          vec4 mv = modelViewMatrix * vec4(p, 1.0); vSide = abs(normalize(normalMatrix * normal).z); gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `uniform vec3 c1, c2; uniform float op, spd, n, time; varying vec2 vUv; varying float vSide;
-        void main() {
-          float s = fract(vUv.x * n + vUv.y * 2.5 - time * spd), band = step(0.45, s) * (1.0 - step(0.8, s));
-          float rim = 1.0 - vSide;   // (its edges, seen side on: darker and thicker, like an outline)
-          vec3 c = mix(c1, c2, band * 0.6 + rim * 0.5 + (1.0 - vUv.y) * 0.25);
-          float a = op * (0.55 + 0.45 * band + rim * 0.5) * smoothstep(0.0, 0.08, vUv.y) * (1.0 - smoothstep(0.9, 1.0, vUv.y) * 0.6);
-          gl_FragColor = vec4(c, clamp(a, 0.0, 1.0)); }`,
-      transparent: true, side: THREE.DoubleSide, depthWrite: false,
-    });
-    [[0x6e665e, 0x3e3832, 0.85, 1.6, 5, 0.9, 9.5], [0xd8d0c4, 0x9a9286, 0.5, 1.1, 3, 1.6, 13.5]].forEach(([c1, c2, op, spd, n, r0, r1], k) => {
-      const pts = [];
-      for (let i = 0; i <= 18; i++) { const y = i / 18 * TW_H; pts.push(new THREE.Vector2(r0 + Math.pow(y / TW_H, 1.8) * r1 + 0.25 * Math.sin(y * 0.8 + k), y)); }
-      const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 40), twMat(c1, c2, op, spd, n));
-      m.renderOrder = 3 + k; m.frustumCulled = false; twister.add(m); funnels.push(m);
-    });
-    // (the storm cloud it hangs from: dark, flattened lumps)
-    const cap = new THREE.Group(), capM = toonM({ color: col(0x4a4650) });
-    for (let i = 0; i < 9; i++) { const a = i / 9 * 6.28, d = i ? rand(8, 15) : 0, b = new THREE.Mesh(new THREE.IcosahedronGeometry(rand(6, 9), 1), capM); b.position.set(Math.cos(a) * d, rand(-1, 1.5), Math.sin(a) * d); b.scale.y = 0.45; cap.add(b); }
-    cap.position.y = TW_H; twister.add(cap);
-    // (wreckage: planks and rocks whirling round it, at all heights)
-    const junk = [];
-    for (let i = 0; i < 16; i++) {
-      const plank = i % 3, g = plank ? new THREE.BoxGeometry(rand(0.8, 1.8), 0.1, 0.3) : new THREE.DodecahedronGeometry(rand(0.25, 0.5), 0);
-      const j = new THREE.Mesh(g, toonM({ color: col(plank ? 0x8a5a32 : 0x8a8a8a) })); twister.add(j);
-      junk.push({ m: j, y: rand(0.5, TW_H * 0.7), a: rand(0, 6.28), sp: rand(2, 4), spin: V3(rand(-6, 6), rand(-6, 6), rand(-6, 6)) });
-    }
-    const _bo = V3();
-    scene.add(litter(twister));
-    let roarT = 0, target = null, win = -1;
+    // either one huge twister, or three smaller, quicker ones at once (the same for everyone: it's from r)
+    const big = r() < 0.5, n = big ? 1 : 3, scale = big ? 1.75 : 0.7;
+    const T = []; for (let i = 0; i < n; i++) T.push(makeTwister(r, scale, i));
     return {
-      update(t, dt) {
-        // who it's after: everyone still in takes a turn of 11 seconds (the same on every computer)
-        const live = alivePlayers(), w = Math.floor(t / 11);
-        if (w !== win || !live.some(p => p.id === target)) { win = w; target = live.length ? live[Math.floor(hash01(w + salt) * live.length) % live.length].id : null; }
-        const tp = live.find(p => p.id === target);
-        // (it gets faster: by the end, as fast as you can run. And at the end it goes back out to sea)
-        const want = t > 37 || !tp ? _o.set(ISLE_MID.x + Math.cos(from + 2) * 90, 0, ISLE_MID.z + Math.sin(from + 2) * 90) : _o.set(tp.pos.x, 0, tp.pos.z);
-        const speed = 3.6 + 3.2 * ease(6, 34, t) + (t > 37 ? 6 : 0);
-        _v.set(want.x - C.x, 0, want.z - C.z);
-        const dist = _v.length();
-        if (dist > 0.2) C.addScaledVector(_v, Math.min(dist, speed * dt) / dist);
-        C.x += Math.sin(t * 1.3 + salt) * dt * 2; C.z += Math.cos(t * 1.1 + salt) * dt * 2;
-        const gy = terrainH(C.x, C.z);
-        twister.position.set(C.x, Math.max(SEA.level, gy) - 0.3, C.z);
-        twU.time.value = t;
-        bend(TW_H, t, _bo); cap.position.set(_bo.x, TW_H, _bo.z); cap.rotation.y += dt * 0.4;
-        for (const J of junk) {
-          J.y += dt * J.sp * 0.6; if (J.y > TW_H * 0.75) J.y = 0.5; J.a += dt * (3.2 - J.y / TW_H * 1.5);
-          const r = 1.6 + Math.pow(J.y / TW_H, 1.8) * 13 + 1.2; bend(J.y, t, _bo);
-          J.m.position.set(_bo.x + Math.cos(J.a) * r, J.y, _bo.z + Math.sin(J.a) * r);
-          J.m.rotation.x += J.spin.x * dt; J.m.rotation.y += J.spin.y * dt; J.m.rotation.z += J.spin.z * dt;
-        }
-        // (dust kicked up round its foot, spinning)
-        if (Math.random() < dt * 14) { const a = rand(0, 6.28), rr = rand(2.5, 6); fxPart('smoke', V3(C.x + Math.cos(a) * rr, Math.max(SEA.level, gy) + rand(0, 1.5), C.z + Math.sin(a) * rr), { life: rand(1.2, 2), s0: rand(1.5, 2.5), s1: rand(4, 6), vel: V3(-Math.sin(a) * 10 + Math.cos(a) * 2, rand(1, 3), Math.cos(a) * 10 + Math.sin(a) * 2), drag: 0.6, spin: 0, color: 0xb8a68a, c1: 0xd8ccb8, fade: true }); }
-        if (Math.random() < dt * 40) { const a = rand(0, 6.28), rr = rand(1, 5); fxPart(Math.random() < 0.5 ? 'chunk' : 'puff', V3(C.x + Math.cos(a) * rr, gy + rand(0, 8), C.z + Math.sin(a) * rr), { life: 0.8, vel: V3(-Math.sin(a) * 15, rand(3, 7), Math.cos(a) * 15), s0: rand(0.6, 1.5), s1: 0.3 }); }
-        if ((roarT -= dt) < 0) { roarT = 0.45; sfx('roar', C, clamp(1 - hip().distanceTo(V3(C.x, hip().y, C.z)) / 40, 0.08, 1)); }
-        // you, on your feet: dragged in, and once it's close, it's got you (under a roof, it pulls less)
-        if (ME.alive && !body.limp) {
-          // (a roof over you: it can't get hold of you. Until it rips the roof off)
-          const d = Math.hypot(P.pos.x - C.x, P.pos.z - C.z), cover = roofOver(body.pos[0]) ? 0.15 : 1;
-          if (d < 14 && !P.seat) { _v.set(C.x - P.pos.x, 0, C.z - P.pos.z).normalize(); P.pos.addScaledVector(_v, (1 - d / 14) * 5 * cover * dt); }
-          if (cover === 1 && d < 4.2 && !P.hang) { P.seat = null; goLimp(); releaseHands(); }
-        }
-        if (ME.alive && body.limp && Math.hypot(hip().x - C.x, hip().z - C.z) < 4) hurt(6 * dt, 'the tornado');
-        // it rips apart what's built (the host decides what comes loose, and tells everyone)
-        // (it batters what's built: the closer, the harder. Metal lasts longest)
-        if (isHost()) for (const pr of props) {
-          if (!(pr.nailed || pr.group)) continue;
-          const d = Math.hypot(pr.c.x - C.x, pr.c.z - C.z);
-          if (d < 7) batter(pr, 28 * (1 - d / 7) * dt, V3(-(pr.c.z - C.z), 5, pr.c.x - C.x).normalize().multiplyScalar(9));
-        }
-        for (const pr of props) if (pr.sleep && Math.hypot(pr.c.x - C.x, pr.c.z - C.z) < 9) wake(pr);
-      },
-      // its winds: round and round, inward, and up the middle; high up, out it throws you
-      accel(p, v, float, out) {
-        const ox = p.x - C.x, oz = p.z - C.z, d = Math.hypot(ox, oz);
-        if (d > 14 || d < 1e-3) return;
-        const f = 1 - d / 14, y = p.y - terrainH(C.x, C.z);
-        const tan = 22 * Math.min(1, d / 3) * Math.sqrt(f), inn = y > 11 ? -16 : 9 * f, up = d < 4 ? 13 * (1 - y / 18) : 2.5 * f;
-        _v.set((-oz / d) * tan - (ox / d) * inn, up, (ox / d) * tan - (oz / d) * inn);
-        const k = float > 0.5 ? 2 : 0.3;   // (limp: it takes you. On your feet: it tugs)
-        out.x += (_v.x - v.x) * k * f; out.y += (_v.y - v.y) * k * f + (float > 0.5 && d < 4 ? G * 0.6 : 0); out.z += (_v.z - v.z) * k * f;
-      },
+      update(t, dt) { for (const w of T) w.update(t, dt); },
+      accel(p, v, float, out) { for (const w of T) w.accel(p, v, float, out); },
     };
   },
 };
+// one twister (S: how big; 1 is the usual)
+function makeTwister(r, S, idx) {
+  const from = r() * Math.PI * 2, salt = r() * 100 + idx * 37;
+  const C = V3(ISLE_MID.x + Math.cos(from) * (ISLE_MID.r + 30), 0, ISLE_MID.z + Math.sin(from) * (ISLE_MID.r + 30));
+  const _o = V3(), _v = V3();
+  // the twister: a cartoon funnel, bending and swaying, its bands of wind spiralling up it. Two shells (an
+  // outer pale one, an inner dark one), a dark storm cloud on top with lightning in it, a skirt of dust whirling
+  // round its foot, and wreckage flying round it. (The bend: the same in the shader and here, so the cloud and
+  // the wreckage follow it)
+  const TW_H = 36, twister = new THREE.Group();
+  const bend = (y, t, o) => { const k = Math.pow(y / TW_H, 1.5) * 4.5; return o.set(Math.sin(y * 0.09 + t * 0.7 + salt) * k, 0, Math.cos(y * 0.07 + t * 0.5 + salt) * k); };
+  const twU = { time: { value: 0 }, salt: { value: salt } };
+  const twMat = (c1, c2, op, spd, n) => new THREE.ShaderMaterial({
+    uniforms: { time: twU.time, salt: twU.salt, c1: { value: col(c1) }, c2: { value: col(c2) }, op: { value: op }, spd: { value: spd }, n: { value: n } },
+    vertexShader: `uniform float time, salt; varying vec2 vUv; varying float vSide;
+      void main() { vUv = uv; vec3 p = position; float k = pow(max(p.y, 0.0) / ${TW_H.toFixed(1)}, 1.5) * 4.5;
+        p.x += sin(p.y * 0.09 + time * 0.7 + salt) * k; p.z += cos(p.y * 0.07 + time * 0.5 + salt) * k;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0); vSide = abs(normalize(normalMatrix * normal).z); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform vec3 c1, c2; uniform float op, spd, n, time; varying vec2 vUv; varying float vSide;
+      void main() {
+        float s = fract(vUv.x * n + vUv.y * 2.5 - time * spd), band = step(0.45, s) * (1.0 - step(0.8, s));
+        float s2 = fract(vUv.x * n * 2.0 - vUv.y * 1.5 - time * spd * 1.7), band2 = step(0.7, s2) * (1.0 - step(0.85, s2));   // (thin streaks the other way)
+        float rim = 1.0 - vSide;   // (its edges, seen side on: darker and thicker, like an outline)
+        vec3 c = mix(c1, c2, band * 0.6 + rim * 0.6 + (1.0 - vUv.y) * 0.25);
+        c = mix(c, vec3(1.0), band2 * 0.25);
+        float a = op * (0.6 + 0.4 * band + rim * 0.6) * smoothstep(0.0, 0.06, vUv.y) * (1.0 - smoothstep(0.9, 1.0, vUv.y) * 0.6);
+        gl_FragColor = vec4(c, clamp(a, 0.0, 1.0)); }`,
+    transparent: true, side: THREE.DoubleSide, depthWrite: false,
+  });
+  // [colour, its stripes, how solid, how fast its stripes go up, how many, its radius at the foot, how much it widens]
+  [[0x544e48, 0x2a2622, 0.95, 1.7, 5, 0.9, 9.5], [0xcfc6b8, 0x8a8276, 0.62, 1.15, 3, 1.6, 13.5]].forEach(([c1, c2, op, spd, n, r0, r1], k) => {
+    const pts = [];
+    for (let i = 0; i <= 22; i++) { const y = i / 22 * TW_H; pts.push(new THREE.Vector2(r0 + Math.pow(y / TW_H, 1.8) * r1 + 0.3 * Math.sin(y * 0.8 + k), y)); }
+    const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 48), twMat(c1, c2, op, spd, n));
+    m.renderOrder = 3 + k; m.frustumCulled = false; twister.add(m);
+  });
+  // (the skirt: a wide swirl of dust and debris whirling round its foot)
+  const sk = [];
+  for (let i = 0; i <= 8; i++) { const y = i / 8 * 4.5; sk.push(new THREE.Vector2(6.5 - Math.pow(i / 8, 0.6) * 4.2, y)); }
+  const skirt = new THREE.Mesh(new THREE.LatheGeometry(sk, 40), twMat(0xb8a07a, 0x7a6448, 0.55, 2.4, 6)); skirt.renderOrder = 5; skirt.frustumCulled = false; twister.add(skirt);
+  // (the storm cloud it hangs from: dark, flattened lumps, lightning flickering in it)
+  const cap = new THREE.Group(), capM = toonM({ color: col(0x3e3a46), emissive: col(0xbfd8ff), emissiveIntensity: 0 });
+  for (let i = 0; i < 12; i++) { const a = i / 12 * 6.28, d = i ? rand(8, 17) : 0, b = new THREE.Mesh(new THREE.IcosahedronGeometry(rand(6, 10), 1), capM); b.position.set(Math.cos(a) * d, rand(-1.5, 2), Math.sin(a) * d); b.scale.y = 0.45; cap.add(b); }
+  cap.position.y = TW_H; twister.add(cap);
+  // (wreckage: planks, boards and rocks whirling round it, at all heights)
+  const junk = [];
+  for (let i = 0; i < 26; i++) {
+    const kind = i % 4, g = kind === 0 ? new THREE.DodecahedronGeometry(rand(0.25, 0.55), 0) : kind === 3 ? new THREE.BoxGeometry(rand(0.9, 1.4), 0.08, rand(0.7, 1)) : new THREE.BoxGeometry(rand(0.8, 2), 0.1, 0.3);
+    const j = outline(new THREE.Mesh(g, toonM({ color: col(kind === 0 ? 0x8a8a8a : kind === 3 ? 0xa4b4c0 : 0x8a5a32) })), 0.03); twister.add(j);
+    junk.push({ m: j, y: rand(0.5, TW_H * 0.75), a: rand(0, 6.28), sp: rand(2, 4.5), spin: V3(rand(-7, 7), rand(-7, 7), rand(-7, 7)) });
+  }
+  twister.scale.setScalar(S);
+  const _bo = V3();
+  scene.add(litter(twister));
+  let roarT = 0, target = null, win = -1, boltT = rand(1, 3);
+  const R = 14 * S, GRAB = 4.2 * S, HIT = 7 * S, pace = S > 1 ? 0.85 : 1.15;
+  return {
+    update(t, dt) {
+      // who it's after: everyone still in takes a turn of 11 seconds (the same on every computer)
+      const live = alivePlayers(), w = Math.floor(t / 11);
+      if (w !== win || !live.some(p => p.id === target)) { win = w; target = live.length ? live[Math.floor(hash01(w + salt) * live.length) % live.length].id : null; }
+      const tp = live.find(p => p.id === target);
+      // (it gets faster: by the end, as fast as you can run. And at the end it goes back out to sea. The small
+      // ones weave about, so they don't all end up on the same spot)
+      const off = S < 1 ? 5 : 0, oa = idx * 2.1 + t * 0.4;
+      const want = t > 37 || !tp ? _o.set(ISLE_MID.x + Math.cos(from + 2) * 90, 0, ISLE_MID.z + Math.sin(from + 2) * 90) : _o.set(tp.pos.x + Math.cos(oa) * off, 0, tp.pos.z + Math.sin(oa) * off);
+      const speed = (3.6 + 3.2 * ease(6, 34, t)) * pace + (t > 37 ? 6 : 0);
+      _v.set(want.x - C.x, 0, want.z - C.z);
+      const dist = _v.length();
+      if (dist > 0.2) C.addScaledVector(_v, Math.min(dist, speed * dt) / dist);
+      C.x += Math.sin(t * 1.3 + salt) * dt * 2; C.z += Math.cos(t * 1.1 + salt) * dt * 2;
+      const gy = terrainH(C.x, C.z);
+      twister.position.set(C.x, Math.max(SEA.level, gy) - 0.3, C.z);
+      twU.time.value = t;
+      bend(TW_H, t, _bo); cap.position.set(_bo.x, TW_H, _bo.z); cap.rotation.y += dt * 0.4;
+      skirt.rotation.y += dt * 3;
+      // (lightning, flickering in the cloud)
+      if ((boltT -= dt) < 0) { boltT = rand(1.5, 4); capM.emissiveIntensity = 1; if (hip().distanceTo(C) < 60) LIGHT.flash = Math.max(LIGHT.flash, 0.4); }
+      capM.emissiveIntensity = Math.max(0, capM.emissiveIntensity - dt * 5);
+      for (const J of junk) {
+        J.y += dt * J.sp * 0.6; if (J.y > TW_H * 0.8) J.y = 0.5; J.a += dt * (3.4 - J.y / TW_H * 1.5);
+        const rr = 1.6 + Math.pow(J.y / TW_H, 1.8) * 13 + 1.2; bend(J.y, t, _bo);
+        J.m.position.set(_bo.x + Math.cos(J.a) * rr, J.y, _bo.z + Math.sin(J.a) * rr);
+        J.m.rotation.x += J.spin.x * dt; J.m.rotation.y += J.spin.y * dt; J.m.rotation.z += J.spin.z * dt;
+      }
+      // (dust kicked up round its foot, spinning)
+      if (Math.random() < dt * 16 * S) { const a = rand(0, 6.28), rr = rand(2.5, 6) * S; fxPart('smoke', V3(C.x + Math.cos(a) * rr, Math.max(SEA.level, gy) + rand(0, 1.5), C.z + Math.sin(a) * rr), { life: rand(1.2, 2), s0: rand(1.5, 2.5) * S, s1: rand(4, 6) * S, vel: V3(-Math.sin(a) * 10 + Math.cos(a) * 2, rand(1, 3), Math.cos(a) * 10 + Math.sin(a) * 2), drag: 0.6, spin: 0, color: 0xb8a68a, c1: 0xd8ccb8, fade: true }); }
+      if (Math.random() < dt * 40) { const a = rand(0, 6.28), rr = rand(1, 5) * S; fxPart(Math.random() < 0.5 ? 'chunk' : 'puff', V3(C.x + Math.cos(a) * rr, gy + rand(0, 8) * S, C.z + Math.sin(a) * rr), { life: 0.8, vel: V3(-Math.sin(a) * 15, rand(3, 7), Math.cos(a) * 15), s0: rand(0.6, 1.5), s1: 0.3 }); }
+      if ((roarT -= dt) < 0) { roarT = 0.45; sfx('roar', C, clamp(1 - hip().distanceTo(V3(C.x, hip().y, C.z)) / (40 * S), 0.08, 1) * Math.min(1, S)); }
+      // you, on your feet: dragged in, and once it's close, it's got you (under a roof, it pulls less)
+      if (ME.alive && !body.limp) {
+        const d = Math.hypot(P.pos.x - C.x, P.pos.z - C.z), cover = roofOver(body.pos[0]) ? 0.15 : 1;
+        if (d < R && !P.seat) { _v.set(C.x - P.pos.x, 0, C.z - P.pos.z).normalize(); P.pos.addScaledVector(_v, (1 - d / R) * 5 * cover * dt); }
+        if (cover === 1 && d < GRAB && !P.hang) { P.seat = null; goLimp(); releaseHands(); }
+      }
+      if (ME.alive && body.limp && Math.hypot(hip().x - C.x, hip().z - C.z) < GRAB) hurt(6 * dt * Math.max(1, S), 'the tornado');
+      // it rips apart what's built (the host decides what comes loose, and tells everyone)
+      if (isHost()) for (const pr of props) {
+        if (!(pr.nailed || pr.group)) continue;
+        const d = Math.hypot(pr.c.x - C.x, pr.c.z - C.z);
+        if (d < HIT) batter(pr, 28 * S * (1 - d / HIT) * dt, V3(-(pr.c.z - C.z), 5, pr.c.x - C.x).normalize().multiplyScalar(9));
+      }
+      for (const pr of props) if (pr.sleep && Math.hypot(pr.c.x - C.x, pr.c.z - C.z) < R * 0.65) wake(pr);
+    },
+    // its winds: round and round, inward, and up the middle; high up, out it throws you
+    accel(p, v, float, out) {
+      const ox = p.x - C.x, oz = p.z - C.z, d = Math.hypot(ox, oz);
+      if (d > R || d < 1e-3) return;
+      const f = 1 - d / R, y = (p.y - terrainH(C.x, C.z)) / S;
+      const tan = 22 * Math.min(1, d / (3 * S)) * Math.sqrt(f), inn = y > 11 ? -16 : 9 * f, up = d < GRAB ? 13 * (1 - y / 18) : 2.5 * f;
+      _v.set((-oz / d) * tan - (ox / d) * inn, up, (ox / d) * tan - (oz / d) * inn);
+      const k = float > 0.5 ? 2 : 0.3;   // (limp: it takes you. On your feet: it tugs)
+      out.x += (_v.x - v.x) * k * f; out.y += (_v.y - v.y) * k * f + (float > 0.5 && d < GRAB ? G * 0.6 : 0); out.z += (_v.z - v.z) * k * f;
+    },
+  };
+}
 
 // ---------------------------------------------------------------- LIGHTNING
 DISASTERS.lightning = {
@@ -500,29 +543,43 @@ DISASTERS.hurricane = {
     const a0 = r() * Math.PI * 2, spin = (r() < 0.5 ? -1 : 1) * (0.05 + r() * 0.05);
     // the gusts, in advance (no warning: they just hit)
     const gusts = [];
-    for (let t = 4; t < 37; ) { const g = 3.5 + r() * 3; gusts.push([t, t + g]); t += g + 1.5 + r() * 2.5; }
+    for (let t = 3; t < 37; ) { const g = 4 + r() * 4; gusts.push([t, t + g]); t += g + 0.8 + r() * 1.5; }   // (long gusts, hardly a breath between)
     const _w = V3();
+    let hurlT = 0, batT = 0;
     return {
       update(t, dt) {
-        LIGHT.want = 0.7;
+        LIGHT.want = 0.8;
         const k = ease(0, 5, t) * (1 - ease(37, 40, t));
-        SEA.level = SEA.base + 2.2 * k; SEA.waves = 1 + 3.5 * k;   // (the storm surge: waves crashing up the cliffs)
+        SEA.level = SEA.base + 3.2 * k; SEA.waves = 1 + 5 * k;   // (the storm surge: waves crashing up the cliffs)
         const a = a0 + spin * t;
         const g = gusts.find(G => t >= G[0] && t < G[1]);
         WIND.state = g ? 'gust' : 'calm';
-        WIND.dir.set(Math.cos(a), 0, Math.sin(a)); WIND.boost = g ? 1.6 : 1; WIND.t = Infinity;
+        WIND.dir.set(Math.cos(a), 0, Math.sin(a)); WIND.boost = g ? 2.7 : 1.5; WIND.t = Infinity;
         SEA.flow.copy(WIND.dir).multiplyScalar(0.8 * k);
         if (WIND.state !== this.was && WIND.state === 'gust') {
-          wakeLightProps(); sfx('roar', hip().clone().addScaledVector(WIND.dir, -10), 1);
-          // out in the open, on your feet: it might just pick you up and throw you
-          if (ME.alive && !body.limp && !P.hang && (playerBody.shelter || 0) < 0.5 && Math.random() < 0.45) fling(_w.copy(WIND.dir).multiplyScalar(10).setY(4), 15);
+          wakeLightProps(); sfx('roar', hip().clone().addScaledVector(WIND.dir, -10), 1); FX.shake = Math.max(FX.shake, 0.25);
+          // out in the open, on your feet: it'll most likely pick you up and throw you
+          if (ME.alive && !body.limp && !P.hang && (playerBody.shelter || 0) < 0.5 && Math.random() < 0.8) fling(_w.copy(WIND.dir).multiplyScalar(17).setY(7), 22);
           // and what's built takes a battering (the host keeps count, and says what comes loose)
-          if (isHost()) for (const pr of props) if (pr.nailed) batter(pr, 8 + Math.random() * 30, _w.copy(WIND.dir).multiplyScalar(9).setY(3).clone());
+          if (isHost()) for (const pr of props) if (pr.nailed) batter(pr, 25 + Math.random() * 45, _w.copy(WIND.dir).multiplyScalar(12).setY(4).clone());
         }
         this.was = WIND.state;
-        setRain(0.4 + 0.6 * k * (g ? 1 : 0.6), WIND.dir.clone().multiplyScalar(g ? 15 : 5));
+        if (g) {
+          // (all through a gust, it keeps tearing at what's built)
+          if (isHost() && (batT -= dt) < 0) { batT = 0.5; for (const pr of props) if (pr.nailed && Math.random() < 0.5) batter(pr, 4 + Math.random() * 8, _w.copy(WIND.dir).multiplyScalar(12).setY(4).clone()); }
+          // (and it picks up loose junk from upwind and hurls it at you)
+          if (ME.alive && (hurlT -= dt) < 0) {
+            hurlT = rand(0.5, 1.2);
+            const h = hip(), loose = props.filter(pr => !pr.gone && !pr.nailed && !pr.group && !pr.held && pr.mass < 4 && pr.c.distanceTo(h) < 25 && (pr.c.x - h.x) * WIND.dir.x + (pr.c.z - h.z) * WIND.dir.z < 0);
+            const pr = loose[Math.floor(Math.random() * loose.length)];
+            if (pr) { const v = V3().subVectors(h, pr.c); const d = v.length(); v.multiplyScalar(Math.min(22, 8 + d) / d).setY(4 + d * 0.15).addScaledVector(WIND.dir, 4); flingProp(pr, v); pr.debris = 2; }
+          }
+          // (lightning, now and then)
+          if (Math.random() < dt * 0.25) LIGHT.flash = 1;
+        }
+        setRain(0.6 + 0.4 * k * (g ? 1 : 0.7), WIND.dir.clone().multiplyScalar(g ? 22 : 9));
         // flying debris: everything light blown about hurts (see debris in main.js)
-        if (g) for (const pr of props) if (pr.mass < 3 && !pr.nailed) pr.debris = 1;
+        if (g) for (const pr of props) if (pr.mass < 5 && !pr.nailed) pr.debris = 1;
       },
       end() { WIND.state = 'calm'; WIND.boost = 1; LIGHT.want = 0; setRain(0); },
     };

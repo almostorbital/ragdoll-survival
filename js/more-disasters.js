@@ -169,9 +169,9 @@ DISASTERS.nuke = {
 };
 
 // ---------------------------------------------------------------- LAVA FLOW
-// Lava wells up out of the sea over every shore of the island at once, pours up over the edges and creeps in
-// towards the middle. It keeps slowly
-// rising, glowing, lighting everything orange: get up high (the cliff, or something you've built) and keep out of it. Near the end it cools to black rock, and it's gone.
+// The sea turns to lava, and it rises: up the cliffs, over the shore, flooding the island higher and higher,
+// like a tsunami's flood that won't go down. It glows and lights everything orange: get up high (the cliff, or
+// something you've built) and keep out of it. Near the end it cools to black rock, and it's gone.
 // (The same for everyone: it all goes by the clock.)
 const LAVA_VS = `
   attribute float inside, edgeD;
@@ -216,9 +216,8 @@ DISASTERS.lava = {
   name: 'LAVA FLOW', dur: 44,
   prep: '',
   make(r) {
-    const I = ISLE, T_SHORE = 6;   // (when it comes up over the shore)
-    const inwardAt = t => -3 + 30 * ease(T_SHORE - 3, 30, t);   // (from every shore at once, in towards the middle)
-    const levelAt = t => 0.12 + 1.05 * ease(T_SHORE + 2, 36, t) - 1.6 * ease(40, 44, t);   // (rising, then draining away)
+    const base = SEA.base + 0.3, high = 1.5;   // (from the sea's surface up to well over the island's ground)
+    const levelAt = t => base + (high - base) * (0.55 * ease(1, 12, t) + 0.45 * ease(12, 34, t)) - (high - base + 1) * ease(39, 44, t);   // (up the cliffs fast, then over the island slower; then draining away)
     const U = {
       time: { value: 0 }, front: { value: 0 }, inward: { value: -9 }, cool: { value: 0 }, level: { value: 0 }, seaY: { value: SEA.level + 0.25 },
       from: { value: new THREE.Vector2(0, 0) }, dir: { value: new THREE.Vector2(1, 0) }, wNear: { value: 0 }, wFar: { value: 0 }, dIsle: { value: 0 },
@@ -226,35 +225,32 @@ DISASTERS.lava = {
     };
     const mat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: LAVA_VS, fragmentShader: LAVA_FS, side: THREE.DoubleSide });
     const parts = [];
-    // (over the island: a grid, flat at the lava's level where it's on the island, down to the sea off it)
-    const x0 = I.x0 - 2, z0 = I.z0 - 2, W = (I.nx - 1) * I.cell + 4, D = (I.nz - 1) * I.cell + 4, nx = Math.ceil(W / 0.8), nz = Math.ceil(D / 0.8);
-    const ig = new THREE.PlaneGeometry(W, D, nx, nz).rotateX(-Math.PI / 2).translate(x0 + W / 2, 0, z0 + D / 2);
-    const pos = ig.attributes.position, ins = new Float32Array(pos.count), eds = new Float32Array(pos.count);
-    for (let i = 0; i < pos.count; i++) { const e = islandD(pos.getX(i), pos.getZ(i)); ins[i] = e < 0.2 ? 1 : 0; eds[i] = -e; }
-    ig.setAttribute('inside', new THREE.Float32BufferAttribute(ins, 1)); ig.setAttribute('edgeD', new THREE.Float32BufferAttribute(eds, 1));
+    // (one flat sheet of it, over everything: the sea and the island)
+    const ig = new THREE.CircleGeometry(320, 64).rotateX(-Math.PI / 2).translate(ISLE_MID.x, 0, ISLE_MID.z), n = ig.attributes.position.count;
+    ig.setAttribute('inside', new THREE.Float32BufferAttribute(new Float32Array(n).fill(1), 1));
+    ig.setAttribute('edgeD', new THREE.Float32BufferAttribute(new Float32Array(n), 1));
     const sheet = new THREE.Mesh(ig, mat); sheet.renderOrder = 1; parts.push(sheet);
     for (const m of parts) { m.frustumCulled = false; scene.add(m); }
     const lava = new THREE.PointLight(0xff6a1a, 0, 30, 1.5); scene.add(lava);
     let rumbleT = 0, burnT = 0, hopT = 0, fireT = 0;
     const hemiGround = HEMI.groundColor.clone();
     const inLava = (x, z, y, t) => {
-      const e = islandD(x, z);
-      return -e < inwardAt(t) - 0.5 && e < 0.2 && y < levelAt(t) + 0.05;
+      return y < levelAt(t) + 0.05 && terrainH(x, z) < levelAt(t);
     };
     return {
       update(t, dt) {
         const lvl = levelAt(t);
-        U.time.value = t; U.front.value = -1e9; U.inward.value = inwardAt(t); U.level.value = lvl; U.seaY.value = SEA.level + 0.25;
-        U.cool.value = ease(36, 41, t);
+        U.time.value = t; U.front.value = -1e9; U.inward.value = 1e4; U.level.value = lvl; U.seaY.value = SEA.level + 0.25;
+        U.cool.value = ease(37, 42, t);
         // (the sky goes dark with smoke, and everything's lit up orange from below by the glow)
-        const glowK = ease(T_SHORE - 4, T_SHORE + 6, t) * (1 - U.cool.value);
+        const glowK = ease(0, 6, t) * (1 - U.cool.value);
         LIGHT.want = 0.6 * glowK; HEMI.groundColor.copy(hemiGround).lerp(LAVA_GLOW, glowK * 0.9);
         FX.shake = Math.max(FX.shake, t < 34 ? 0.03 : 0);
         if ((rumbleT -= dt) < 0) { rumbleT = 1.4; sfx('rumble', 0.5); }
         // (it lights up the island near you)
         const h = hip(); lava.position.set(h.x, lvl + 1.5, h.z); lava.intensity = 2.8 * glowK; lava.distance = 40;
         // (bubbling, spitting)
-        if (t > T_SHORE && U.cool.value < 0.8 && (fireT -= dt) < 0) {
+        if (U.cool.value < 0.8 && (fireT -= dt) < 0) {
           fireT = 0.02;
           const a = rand(0, 6.28), d = rand(1, 18), x = h.x + Math.cos(a) * d, z = h.z + Math.sin(a) * d;
           if (inLava(x, z, -99, t)) fxPart(Math.random() < 0.5 ? 'ember' : 'fire', V3(x, lvl + 0.1, z), { life: rand(0.4, 0.8), s0: rand(0.3, 0.7), s1: 0.05, vel: V3(rand(-1, 1), rand(2, 5), rand(-1, 1)), fade: true, spin: 0, color: 0xffd040, c1: 0xff3a00 });

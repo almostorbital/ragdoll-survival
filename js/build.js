@@ -36,7 +36,7 @@ const SCRAP_KINDS = [
   { name: 'chair', model: 'wooden chair', turn: -Math.PI / 2, scale: 0.5, w: 0.75, h: 0.99, d: 0.71, seatY: 0.045, seatZ: 0.08, mass: 3, color: 0x8a5a32, n: 3, gadget: 'seat', hp: 200 },
   { name: 'bench', model: 'wooden bench', turn: -Math.PI / 2, scale: 0.5, w: 1.74, h: 0.99, d: 0.71, seatY: 0.045, seatZ: 0.08, mass: 5, color: 0x8a5a32, n: 2, gadget: 'seat', hp: 260 },
   { name: 'fan', w: 0.72, h: 0.9, d: 0.5, mass: 1.2, color: 0x3aa0d8, n: 5, metal: true, gadget: 'fan', hp: 200 },   // (a desk fan: blows out of its front, its az. See gadgets.js)
-  { name: 'balloon', w: 0.45, h: 0.4, d: 0.45, mass: 0.15, color: 0xe84a6a, n: 10, gadget: 'balloon', hp: 1 },   // (starts flat; blown up, it lifts: see gadgets.js)
+  { name: 'balloon', w: 0.45, h: 0.4, d: 0.45, mass: 0.15, color: 0xe84a6a, n: 14, gadget: 'balloon', hp: 1 },   // (starts flat; blown up, it lifts: see gadgets.js)
   { name: 'button', model: 'button', w: 0.61, h: 0.36, d: 0.61, mass: 0.6, color: 0xe03030, n: 4, metal: true, gadget: 'button', hp: 200 },
   { name: 'balloon box', model: 'balloon box', turn: 0, scale: 0.6, w: 1.05, h: 0.54, d: 1.32, mass: 2.4, color: 0x8a8c90, n: 3, gadget: 'box', hp: 260 },   // (keeps balloons in: opens and lets them out. The user's model: see gadgets.js)
 ];
@@ -169,7 +169,20 @@ function buildScrap() {
       k++;
     }
   }
-  placeBase(); cliffPillars();
+  placeBase(); cliffPillars(); fillBoxes();
+}
+// (each balloon box starts with three balloons in it, flat; and gets them back at the start of every round)
+function fillBoxes() {
+  const free = props.filter(p => p.gadget === 'balloon' && !p.inBox);
+  for (const b of props) if (b.gadget === 'box') { b.homeBalloons = free.splice(0, 3); refillBox(b); }
+}
+function refillBox(b) {
+  b.open = false; b.shutT = 0; b.lidK = 0;
+  for (const bal of b.homeBalloons || []) {
+    if (bal.inBox === b) continue;
+    bal.gone = false; bal.inflated = false; bal.blow = null; if (bal.mesh.userData.ball) balloonShape(bal.mesh, 0);
+    storeBalloon(bal, b, false, true);
+  }
 }
 
 // ---------------------------------------------------------------- the props' own models (models/props.glb)
@@ -634,8 +647,7 @@ function freshScrap() {
     pr.fire = 0; pr.fuse = 0; pr.thrust = 0;
     if (pr.burnMat) pr.burnMat.color.copy(pr.baseCol);
     if (pr.nailed) pr.hp = pieceHP(pr);   // (patched up)
-    if (pr.inBox && !pr.inBox.gone) continue;   // (kept in a balloon box)
-    if (pr.inBox) { pr.inBox.inside = (pr.inBox.inside || []).filter(b => b !== pr); pr.inBox = null; }
+    if (pr.inBox) continue;   // (kept in a balloon box)
     if (!pr.scrap || (!pr.gone && islandD(pr.c.x, pr.c.z) < 0.5 && pr.c.y > SEA.base)) continue;
     if (pr.nailed) detach(pr);
     if (pr.group) leaveGroup(pr, true);
@@ -643,6 +655,7 @@ function freshScrap() {
     for (let i = 0; i < 8; i++) { pr.pts[i].copy(pr.homePts[i]); pr.prev[i].copy(pr.pts[i]); }
     boxFrame(pr); pr.sleep = true;
   }
+  for (const b of props) if (b.gadget === 'box' && !b.gone) refillBox(b);   // (the balloon boxes: full again)
 }
 // (a loose piece that's fallen into the sea sinks: gone till next round)
 function scrapInSea() {
