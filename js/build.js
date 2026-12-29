@@ -38,6 +38,7 @@ const SCRAP_KINDS = [
   { name: 'fan', w: 0.72, h: 0.9, d: 0.5, mass: 1.2, color: 0x3aa0d8, n: 5, metal: true, gadget: 'fan', hp: 200 },   // (a desk fan: blows out of its front, its az. See gadgets.js)
   { name: 'balloon', w: 0.45, h: 0.4, d: 0.45, mass: 0.15, color: 0xe84a6a, n: 10, gadget: 'balloon', hp: 1 },   // (starts flat; blown up, it lifts: see gadgets.js)
   { name: 'button', model: 'button', w: 0.61, h: 0.36, d: 0.61, mass: 0.6, color: 0xe03030, n: 4, metal: true, gadget: 'button', hp: 200 },
+  { name: 'balloon box', model: 'balloon box', turn: 0, scale: 0.6, w: 1.05, h: 0.54, d: 1.32, mass: 2.4, color: 0x8a8c90, n: 3, gadget: 'box', hp: 260 },   // (keeps balloons in: opens and lets them out. The user's model: see gadgets.js)
 ];
 const BURN_T = 14, TREE_BURN_T = 16;
 
@@ -243,6 +244,12 @@ function propModel(K) {
         // (the fan's blades: turning round their own middle, about the way it blows)
         if (!p.mid) { p.geo.computeBoundingBox(); p.mid = p.geo.boundingBox.getCenter(V3()); p.geo = p.geo.clone().translate(-p.mid.x, -p.mid.y, -p.mid.z); m.geometry = p.geo; m.children.forEach(c => c.geometry = p.geo); }
         m.position.copy(p.mid); mesh.userData.blades = m; m.userData.ax = 'z';
+      }
+      if (K.gadget === 'box' && /door/.test(p.obj || '')) {
+        // (a lid flap: hinged along its outside edge, so it swings up and open)
+        if (!p.hinge) { p.geo.computeBoundingBox(); const bb = p.geo.boundingBox, out = bb.max.x + bb.min.x < 0 ? -1 : 1; p.hinge = V3(out < 0 ? bb.min.x : bb.max.x, bb.min.y, 0); p.side = out; p.geo = p.geo.clone().translate(-p.hinge.x, -p.hinge.y, 0); }
+        m.geometry = p.geo; m.children.forEach(c => c.geometry = p.geo);
+        m.position.copy(p.hinge); m.userData.side = p.side; (mesh.userData.flaps = mesh.userData.flaps || []).push(m);
       }
     }
   }
@@ -488,6 +495,7 @@ function updateBuild(dt) {
     }
     if (pr.gadget === 'balloon') keys = pr.inflated ? 'it holds you up: jump! · let go and it floats away · ' + keys : `${keyName(BINDS.punch[0])}: blow it up · or weld it on, and a button blows it up · ` + keys;
     if (pr.gadget === 'balloon' && !pr.inflated && hit('punch')) trigger(pr, true);
+    if (pr.gadget === 'balloon' && boxUnder(pr)) keys = 'let go: put it in the box · ' + keys;
     if (typeof TOUCH !== 'undefined' && TOUCH.on && pr.gadget !== 'fan' && pr.gadget !== 'bomb') keys = '';   // (on a phone, the buttons say it)
     P.hint = BUILD.failT > 0 ? 'It has to touch the ground, a boulder, or something welded!' : BUILD.canWeld ? `${keyName(BINDS.build[0])}: weld it` + (keys ? ' · ' + keys : '') : 'Put it against something to weld it' + (keys ? ' · ' + keys : '');
     if (hit('build')) {
@@ -515,12 +523,12 @@ function updateBuild(dt) {
   if (!holding() && (BUILD.useT = (BUILD.useT || 0) - dt) < 0) {
     BUILD.useT = 0.12; BUILD.use = null;
     const a = aimAt(null, 4), g = a && a[2];
-    if (g && !g.gone && g.c.distanceTo(chest) < 4.3 && ['bomb', 'balloon', 'fan', 'thruster'].includes(g.gadget) && !(g.gadget === 'bomb' && g.fuse > 0) && !(g.gadget === 'balloon' && g.inflated)) BUILD.use = g;
+    if (g && !g.gone && g.c.distanceTo(chest) < 4.3 && ['bomb', 'balloon', 'fan', 'thruster', 'box'].includes(g.gadget) && !(g.gadget === 'bomb' && g.fuse > 0) && !(g.gadget === 'balloon' && g.inflated)) BUILD.use = g;
   }
   if (holding()) BUILD.use = null;
   const u = BUILD.use;
   if (u && !u.gone) {
-    const g = u.gadget, what = g === 'bomb' ? 'light the fuse' : g === 'balloon' ? 'blow it up' : g === 'fan' ? (u.on ? 'switch it off' : 'switch it on') : u.thrust > 0 ? 'switch it off' : 'fire it';
+    const g = u.gadget, what = g === 'box' ? (u.open ? 'close it' : 'open it') + ` (${(u.inside || []).length} balloon${(u.inside || []).length === 1 ? '' : 's'} inside)` : g === 'bomb' ? 'light the fuse' : g === 'balloon' ? 'blow it up' : g === 'fan' ? (u.on ? 'switch it off' : 'switch it on') : u.thrust > 0 ? 'switch it off' : 'fire it';
     if (!P.hint || P.hint.startsWith('Hold')) P.hint = `${keyName(BINDS.punch[0])}: ${what}` + (u.nailed || u.group ? ` · ${keyName(BINDS.build[0])}: pry it off` : '');
     if (hit('punch')) { trigger(u, true, true); BUILD.useT = 0.3; }   // (BUILD.use stays set this frame: no punch as well)
   }
@@ -626,6 +634,8 @@ function freshScrap() {
     pr.fire = 0; pr.fuse = 0; pr.thrust = 0;
     if (pr.burnMat) pr.burnMat.color.copy(pr.baseCol);
     if (pr.nailed) pr.hp = pieceHP(pr);   // (patched up)
+    if (pr.inBox && !pr.inBox.gone) continue;   // (kept in a balloon box)
+    if (pr.inBox) { pr.inBox.inside = (pr.inBox.inside || []).filter(b => b !== pr); pr.inBox = null; }
     if (!pr.scrap || (!pr.gone && islandD(pr.c.x, pr.c.z) < 0.5 && pr.c.y > SEA.base)) continue;
     if (pr.nailed) detach(pr);
     if (pr.group) leaveGroup(pr, true);

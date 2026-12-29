@@ -206,7 +206,9 @@ function trigger(src, mine, only) {
   if (mine && NET.on) netSend({ t: 'trig', i: props.indexOf(src), o: only ? 1 : undefined });
   if (src.gadget === 'button') pressButton(src);
   const joined = only ? [src] : joinedTo(src), set = new Set(joined);
-  if (!only) for (const pr of props) if (pr.scrap && pr.scrap.gadget && !pr.gone && !set.has(pr) && pr.c.distanceTo(src.c) < 2.5 && (pr.scrap.gadget === 'bomb' || pr.scrap.gadget === 'thruster' || pr.scrap.gadget === 'fan' || pr.scrap.gadget === 'balloon')) set.add(pr);
+  if (!only) for (const pr of props) if (pr.scrap && pr.scrap.gadget && !pr.gone && !set.has(pr) && pr.c.distanceTo(src.c) < 2.5 && (pr.scrap.gadget === 'bomb' || pr.scrap.gadget === 'thruster' || pr.scrap.gadget === 'fan' || pr.scrap.gadget === 'balloon' || pr.scrap.gadget === 'box')) set.add(pr);
+  // (balloon boxes: opened, letting their balloons out; or shut)
+  for (const b of set) if (b.gadget === 'box' && !b.gone) b.open ? shutBox(b) : openBox(b);
   // (balloons: blown up, and if there's enough of them, the whole thing floats off)
   const bals = [...set].filter(pr => pr.gadget === 'balloon' && !pr.gone && !pr.inflated);
   if (bals.length) { for (const b of bals) blowUp(b); balloonsLift(bals[0]); }
@@ -282,6 +284,7 @@ function vanish(pr) {
 
 // ---------------------------------------------------------------- every frame
 function updateGadgets(dt) {
+  updateBoxes(dt);
   for (const pr of props) {
     const G = pr.scrap && pr.scrap.gadget;
     if (!G || pr.gone) continue;
@@ -467,6 +470,64 @@ function blowUp(pr) {
   else if (!pr.nailed) wake(pr);   // (welded on: it stays put, unless there's enough of them to lift it all, see balloonsLift)
   sfx('inflate', pr.c);
 }
+// ---------------------------------------------------------------- the balloon box (the user's model)
+// A box with a two-flap lid. Shut, any balloon let go on top of it (or lying against it) goes in, and stays in,
+// blown up or not. Open it (click on it, or a button welded to the same build) and the flaps swing up and every
+// balloon in it comes out blown up and floats off up into the sky. It shuts again by itself a few seconds
+// later, ready to fill up again.
+const _bxl = V3();
+// a balloon over a shut box, close enough to drop in: which box (or null)
+function boxUnder(bal) {
+  for (const b of props) {
+    if (b.gadget !== 'box' || b.gone || b.open || b.held) continue;
+    if (b.c.distanceTo(bal.c) > b.rad + 1) continue;
+    _bxl.subVectors(bal.c, b.c);
+    const x = _bxl.dot(b.ax), y = _bxl.dot(b.ay), z = _bxl.dot(b.az);
+    if (Math.abs(x) < b.h.x + 0.15 && Math.abs(z) < b.h.z + 0.15 && y > -b.h.y && y < b.h.y + 1.1) return b;
+  }
+  return null;
+}
+function storeBalloon(bal, box, mine) {
+  if (bal.inBox || bal.gone) return;
+  if (CARRY.pr === bal) dropCarry();
+  bal.inBox = box; (box.inside = box.inside || []).push(bal);
+  bal.mesh.visible = false; bal.held = false; bal.group && leaveGroup(bal, true);
+  const c = bal.c.clone();
+  for (let i = 0; i < 8; i++) { bal.pts[i].copy(bal.local[i]).add(c).setY(-300 + bal.local[i].y); bal.prev[i].copy(bal.pts[i]); }   // (out of the way: it's in the box)
+  boxFrame(bal); bal.sleep = true;
+  sfx('pry', box.c);
+  if (mine && NET.on) netSend({ t: 'store', i: props.indexOf(bal), b: props.indexOf(box) });
+}
+function openBox(b) {
+  b.open = true; b.shutT = 3.5; wake(b);
+  sfx('pry', b.c);
+  const list = b.inside || []; b.inside = [];
+  list.forEach((bal, k) => {
+    bal.inBox = null; bal.mesh.visible = true;
+    // (out of the top, spread across it, one after another)
+    const o = V3(((k % 3) - 1) * b.h.x * 0.55, 0, (Math.floor(k / 3) % 3 - 1) * b.h.z * 0.55);
+    const at = b.c.clone().addScaledVector(b.ax, o.x).addScaledVector(b.az, o.z).addScaledVector(b.ay, b.h.y + 0.35 + k * 0.05);
+    placeBox(bal, at, new THREE.Quaternion()); bal.sleep = false; bal.calm = 0; bal.noBody = 0.5;
+    if (!bal.inflated) blowUp(bal);
+    flingProp(bal, b.ay.clone().multiplyScalar(2.5).add(V3(rand(-0.6, 0.6), 0, rand(-0.6, 0.6))));
+  });
+}
+function shutBox(b) { b.open = false; b.shutT = 0; sfx('pry', b.c); }
+function updateBoxes(dt) {
+  for (const b of props) {
+    if (b.gadget !== 'box' || b.gone) continue;
+    // (the flaps: swinging up open, or down shut)
+    b.lidK = (b.lidK || 0) + ((b.open ? 1 : 0) - (b.lidK || 0)) * Math.min(1, dt * 7);
+    const fl = b.mesh.userData.flaps; if (fl) for (const f of fl) f.rotation.z = -f.userData.side * b.lidK * 2.0;
+    if (b.open && (b.shutT -= dt) < 0) shutBox(b);
+  }
+  // (balloons let go on top of a shut box: in they go. Whoever's computer is moving the balloon decides)
+  for (const bal of props) {
+    if (bal.gadget !== 'balloon' || bal.gone || bal.inBox || bal.held || bal.nailed || bal.group || bal.netT > 0 || bal.sleep && !bal.inflated && Math.random() > 0.05) continue;
+    const b = boxUnder(bal); if (b) storeBalloon(bal, b, true);
+  }
+}
+function netStore(m) { const bal = props[m.i], b = props[m.b]; if (bal && b) storeBalloon(bal, b, false); }
 function netPop(m) { const pr = props[m.i]; if (pr) popBalloon(pr, false); }
 // welded: enough balloons on the thing, more lift than all its weight, and it floats off as one (not with
 // the base on it, that's set in the ground)

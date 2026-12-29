@@ -1,95 +1,7 @@
-// Two more disasters:
-//   VOLCANO     the volcano far out at sea blows its top: smoke pouring out, the ground shaking, and lava bombs
-//               flying out all over the island (and at you), each one a blast that shatters into hot rocks.
-//               A strong roof takes it, like a meteor.
+// More disasters:
 //   ACID RAIN   a green, stinging rain. Out in it, it eats away at you; under a roof you're fine. And it
 //               eats away at wood that's out in it (metal doesn't mind).
 'use strict';
-
-// ---------------------------------------------------------------- VOLCANO
-DISASTERS.volcano = {
-  name: 'VOLCANO', dur: 40,
-  prep: 'The volcano out at sea is going to blow. Lava bombs land everywhere, and they\'re aimed at you: get under a strong roof, away from it.',
-  make(r) {
-    const M = VOLCANO, top = VOLCANO.top;   // (the volcano far out at sea: see world.js)
-    // the bombs: all over the island, worked out in advance (the same for everyone)...
-    const list = [];
-    for (let t = 4; t < 37; t += 0.5 + r() * 0.7) { const [x, z] = spotWith(r, 1); list.push({ t, x, z, R: 4 + r() * 1.5, fly: 3.5 + r() * 1.5 }); }
-    // ...and every few seconds one at each of you (sent to everyone)
-    let mineT = 5, rumbleT = 0;
-    const rockM = toonM({ color: col(0x3a2a24), emissive: col(0xff4a08), emissiveIntensity: 1 });
-    const _p = V3(), _f = V3();
-    const D = {
-      incoming(m) { list.push({ t: roundT() + m.at, x: m.x, z: m.z, R: m.R, fly: m.fly }); },
-      update(t, dt) {
-        // it rumbles, and smokes, and glows; once it's going, it pours fire and smoke out of the top
-        FX.shake = Math.max(FX.shake, t > 3 ? 0.04 : 0.02 * t);
-        M.erupt = ease(0, 3, t) * (1 - ease(37, 40, t));
-        if ((rumbleT -= dt) < 0) { rumbleT = 1.2; sfx('rumble', hip(), 0.6); }   // (it's a long way off, but you feel it)
-        // (great bursts of fire out of the top, and rocks thrown high)
-        if (t > 3 && Math.random() < dt * 12) fxPart('fire', top.clone().add(V3(rand(-5, 5), rand(0, 4), rand(-5, 5))), { nofog: true, life: rand(1, 2), s0: rand(7, 12), s1: 1, vel: V3(rand(-6, 6), rand(18, 30), rand(-6, 6)), grav: 12, spin: 0, fade: true, color: 0xfff0a0, c1: 0xd02a08 });
-        if (t > 3 && Math.random() < dt * 6) fxPart('fire', top, { nofog: true, life: rand(2, 3), fade: true, spin: 0, color: 0xff8a30, c1: 0x5a1a08, vel: V3(rand(-12, 12), rand(25, 40), rand(-12, 12)), grav: 18, s0: rand(4, 7), s1: 3 });
-        if (ME.alive && t > 3 && t < 37 && (mineT -= dt) < 0) {
-          const roofed = roofOver(body.pos[0]) ? 1.8 : 1;
-          mineT = (Math.max(1.4, 3.2 - t * 0.04) + Math.random()) * roofed;
-          const fly = 4.2, v = hipVel(_p);
-          const x = hip().x + v.x * fly * 0.7 + rand(-1.5, 1.5), z = hip().z + v.z * fly * 0.7 + rand(-1.5, 1.5);
-          list.push({ t: t + fly, x, z, R: 5, fly });
-          netSend({ t: 'lava', x: r3(x), z: r3(z), R: 5, fly, at: fly });
-        }
-        for (const B of list) {
-          if (B.done) continue;
-          const left = B.t - t;
-          if (left > B.fly) continue;
-          if (!B.rock) { B.rock = litter(outline(new THREE.Mesh(rockGeometry(1.4, 1.2, 1.4), rockM), 0.05)); scene.add(B.rock); }
-          // (an arc, up out of the top and down onto where it's going)
-          const k = 1 - clamp(left / B.fly, 0, 1), gy = Math.max(terrainH(B.x, B.z), SEA.level);
-          _p.set(top.x + (B.x - top.x) * k, top.y + (gy - top.y) * k + Math.sin(k * Math.PI) * (25 + B.fly * 8), top.z + (B.z - top.z) * k);
-          B.rock.position.copy(_p); B.rock.rotation.x += dt * 4; B.rock.rotation.y += dt * 3;
-          if (Math.random() < dt * 30) fxPart('fire', _p, { life: 0.4, s0: 1.2, s1: 0.2, fade: true, color: 0xffb040, c1: 0xc02a08 });
-          // (it hits whatever's in its way: a roof, a wall)
-          _f.set(top.x + (B.x - top.x) * (k - 0.03), 0, top.z + (B.z - top.z) * (k - 0.03));
-          const hitBuilt = k > 0.6 && firstInWay(_f.setY(_p.y + 0.6), _p);
-          if (left <= 0 || hitBuilt) {
-            B.done = true; scene.remove(B.rock);
-            lavaBlast(hitBuilt ? _p.clone() : V3(B.x, gy + 0.3, B.z), B.R, hitBuilt ? hitBuilt[0] : null, V3(B.x - top.x, 0, B.z - top.z).normalize());
-          }
-        }
-      },
-      end() { M.erupt = 0; },
-    };
-    return D;
-  },
-};
-// a lava bomb landing: a blast, hot rocks everywhere, and everything near it thrown about (like a small meteor)
-function lavaBlast(at, R, hitThing, dir) {
-  const s = R / 5.5;
-  fxExplosion(at, s); zombieBlast(at, R);
-  fxShards(at, 0.8, dir.clone().setY(1).normalize());
-  if (waterH(at.x, at.z) > at.y - 0.5) fxSplash(at, 3 * s);
-  const d = hip().distanceTo(at);
-  FX.shake = Math.max(FX.shake, clamp(1 - d / 35, 0, 1) * 0.6);
-  sfx('boom', at, 1.1);
-  if (ME.alive && d < R) {
-    const k = 1 - d / R, shield = firstInWay(at.clone().setY(at.y + 0.5), hip()) ? 0.15 : 1;
-    const out = V3(hip().x - at.x, 0, hip().z - at.z); if (out.lengthSq() < 1e-4) out.set(1, 0, 0); out.normalize();
-    if (shield === 1) { P.seat = null; fling(out.multiplyScalar(10 + 18 * k).setY(8 + 12 * k), 25 * k); }
-    else FX.shake = Math.max(FX.shake, 0.5);
-    hurt((14 + 60 * k * k) * shield, 'a lava bomb');
-  }
-  for (const pr of props) {
-    if (!(pr.nailed || pr.group)) continue;
-    const pd = pr.c.distanceTo(at);
-    if (pd < R * 0.5) batter(pr, 50 * (1 - pd / (R * 0.5)) + (pr === hitThing ? 25 : 0), V3(pr.c.x - at.x, 4, pr.c.z - at.z).normalize().multiplyScalar(7));
-  }
-  for (const pr of props) {
-    const pd = pr.c.distanceTo(at);
-    if (pd > R * 1.2) continue;
-    const k = 1 - pd / (R * 1.2), o = V3(pr.c.x - at.x, 0, pr.c.z - at.z).normalize(), heavy = Math.sqrt(Math.max(1, pr.mass / 2));
-    flingProp(pr, o.multiplyScalar((5 + 14 * k) / heavy).setY((6 + 10 * k) / heavy));
-    if (pr.gadget === 'bomb' && pd < R * 0.5) ignite(pr);
-  }
-}
 
 // ---------------------------------------------------------------- ACID RAIN
 DISASTERS.acid = {
@@ -252,6 +164,111 @@ DISASTERS.nuke = {
         if (Math.random() < dt * 3) fxPart('ember', GZ.clone().add(V3(rand(-3, 3), 0.3, rand(-3, 3))), { life: 1.2, vel: V3(0, rand(1, 2), 0), grav: -1, s0: 0.3, s1: 0.1, color: 0xb8ff6a });
       },
       end() { for (const o of [bomb, cloud, wave, scorch, glow, fire, fire2]) scene.remove(o); flash.remove(); },
+    };
+  },
+};
+
+// ---------------------------------------------------------------- LAVA FLOW
+// Lava wells up out of the sea over every shore of the island at once, pours up over the edges and creeps in
+// towards the middle. It keeps slowly
+// rising, glowing, lighting everything orange: get up high (the cliff, or something you've built) and keep out of it. Near the end it cools to black rock, and it's gone.
+// (The same for everyone: it all goes by the clock.)
+const LAVA_VS = `
+  attribute float inside, edgeD;
+  uniform float level, seaY;
+  varying vec3 vW; varying float vFog, vEdge;
+  void main() {
+    vEdge = edgeD;
+    vec3 p = position; p.y = mix(seaY, level, inside);   // (on the island: the lava's level; off it, down the cliffs to the sea)
+    vec4 w = modelMatrix * vec4(p, 1.0); vW = w.xyz;
+    vec4 mv = viewMatrix * w; vFog = -mv.z;
+    gl_Position = projectionMatrix * mv;
+  }`;
+const LAVA_FS = `
+  uniform float time, front, inward, cool, fogNear, fogFar; uniform vec2 from, dir; uniform vec3 fogColor; uniform float wNear, wFar, dIsle;
+  varying vec3 vW; varying float vFog, vEdge;
+  float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
+  void main() {
+    vec2 q = vW.xz - from; float along = dot(q, dir), across = dot(q, vec2(-dir.y, dir.x));
+    float wob = (vn(vec2(across * 0.15, time * 0.6)) - 0.5) * 6.0;
+    // (here yet? the river from the volcano, spreading out over the island; and from every shore, creeping in)
+    float w = mix(wNear, wFar, smoothstep(dIsle - 70.0, dIsle - 20.0, along));
+    bool river = along < front + wob && abs(across) < w + wob;
+    bool shore = vEdge < inward + wob * 0.5 && vEdge > -2.5;   // (just the island, and down its edges to the sea)
+    if (!river && !shore) discard;
+    // (cartoon lava: dark crusty plates drifting along, with glowing orange and yellow cracks between)
+    vec2 uv = vec2(along - time * 1.6, across) * 0.2;
+    float n = vn(uv) * 0.6 + vn(uv * 2.3 + 7.0) * 0.4;
+    float crack = 1.0 - smoothstep(0.015, 0.05, abs(n - 0.5));
+    vec3 crust = vec3(0.3, 0.05, 0.02), hot = vec3(1.0, 0.3, 0.0), white = vec3(1.0, 0.78, 0.15);
+    vec3 c = mix(crust, hot, smoothstep(0.42, 0.62, n));
+    c = mix(c, white, crack * 0.9);
+    float edge = max(river ? 1.0 - smoothstep(0.0, 3.5, front + wob - along) : 0.0, shore ? 1.0 - smoothstep(0.0, 3.0, inward + wob * 0.5 - vEdge) : 0.0);
+    c = mix(c, white, edge * 0.5);   // (its front glows brightest)
+    c *= 1.0 + 0.15 * sin(time * 2.5 + n * 9.0);   // (glowing, throbbing)
+    c = mix(c, mix(vec3(0.13, 0.12, 0.12), vec3(0.5, 0.12, 0.04), crack * 0.6), cool);   // (cooled: black rock, a few cracks still glowing)
+    gl_FragColor = vec4(mix(c, fogColor, smoothstep(fogNear, fogFar, vFog) * 0.5 * (0.4 + cool)), 1.0);   // (it glows through the haze)
+  }`;
+const LAVA_GLOW = col(0xff6a1a);
+DISASTERS.lava = {
+  name: 'LAVA FLOW', dur: 44,
+  prep: '',
+  make(r) {
+    const I = ISLE, T_SHORE = 6;   // (when it comes up over the shore)
+    const inwardAt = t => -3 + 30 * ease(T_SHORE - 3, 30, t);   // (from every shore at once, in towards the middle)
+    const levelAt = t => 0.12 + 1.05 * ease(T_SHORE + 2, 36, t) - 1.6 * ease(40, 44, t);   // (rising, then draining away)
+    const U = {
+      time: { value: 0 }, front: { value: 0 }, inward: { value: -9 }, cool: { value: 0 }, level: { value: 0 }, seaY: { value: SEA.level + 0.25 },
+      from: { value: new THREE.Vector2(0, 0) }, dir: { value: new THREE.Vector2(1, 0) }, wNear: { value: 0 }, wFar: { value: 0 }, dIsle: { value: 0 },
+      fogColor: { value: scene.fog.color }, fogNear: { value: scene.fog.near }, fogFar: { value: scene.fog.far },
+    };
+    const mat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: LAVA_VS, fragmentShader: LAVA_FS, side: THREE.DoubleSide });
+    const parts = [];
+    // (over the island: a grid, flat at the lava's level where it's on the island, down to the sea off it)
+    const x0 = I.x0 - 2, z0 = I.z0 - 2, W = (I.nx - 1) * I.cell + 4, D = (I.nz - 1) * I.cell + 4, nx = Math.ceil(W / 0.8), nz = Math.ceil(D / 0.8);
+    const ig = new THREE.PlaneGeometry(W, D, nx, nz).rotateX(-Math.PI / 2).translate(x0 + W / 2, 0, z0 + D / 2);
+    const pos = ig.attributes.position, ins = new Float32Array(pos.count), eds = new Float32Array(pos.count);
+    for (let i = 0; i < pos.count; i++) { const e = islandD(pos.getX(i), pos.getZ(i)); ins[i] = e < 0.2 ? 1 : 0; eds[i] = -e; }
+    ig.setAttribute('inside', new THREE.Float32BufferAttribute(ins, 1)); ig.setAttribute('edgeD', new THREE.Float32BufferAttribute(eds, 1));
+    const sheet = new THREE.Mesh(ig, mat); sheet.renderOrder = 1; parts.push(sheet);
+    for (const m of parts) { m.frustumCulled = false; scene.add(m); }
+    const lava = new THREE.PointLight(0xff6a1a, 0, 30, 1.5); scene.add(lava);
+    let rumbleT = 0, burnT = 0, hopT = 0, fireT = 0;
+    const hemiGround = HEMI.groundColor.clone();
+    const inLava = (x, z, y, t) => {
+      const e = islandD(x, z);
+      return -e < inwardAt(t) - 0.5 && e < 0.2 && y < levelAt(t) + 0.05;
+    };
+    return {
+      update(t, dt) {
+        const lvl = levelAt(t);
+        U.time.value = t; U.front.value = -1e9; U.inward.value = inwardAt(t); U.level.value = lvl; U.seaY.value = SEA.level + 0.25;
+        U.cool.value = ease(36, 41, t);
+        // (the sky goes dark with smoke, and everything's lit up orange from below by the glow)
+        const glowK = ease(T_SHORE - 4, T_SHORE + 6, t) * (1 - U.cool.value);
+        LIGHT.want = 0.6 * glowK; HEMI.groundColor.copy(hemiGround).lerp(LAVA_GLOW, glowK * 0.9);
+        FX.shake = Math.max(FX.shake, t < 34 ? 0.03 : 0);
+        if ((rumbleT -= dt) < 0) { rumbleT = 1.4; sfx('rumble', 0.5); }
+        // (it lights up the island near you)
+        const h = hip(); lava.position.set(h.x, lvl + 1.5, h.z); lava.intensity = 2.8 * glowK; lava.distance = 40;
+        // (bubbling, spitting)
+        if (t > T_SHORE && U.cool.value < 0.8 && (fireT -= dt) < 0) {
+          fireT = 0.02;
+          const a = rand(0, 6.28), d = rand(1, 18), x = h.x + Math.cos(a) * d, z = h.z + Math.sin(a) * d;
+          if (inLava(x, z, -99, t)) fxPart(Math.random() < 0.5 ? 'ember' : 'fire', V3(x, lvl + 0.1, z), { life: rand(0.4, 0.8), s0: rand(0.3, 0.7), s1: 0.05, vel: V3(rand(-1, 1), rand(2, 5), rand(-1, 1)), fade: true, spin: 0, color: 0xffd040, c1: 0xff3a00 });
+        }
+        if (U.cool.value > 0.9) return;
+        // you: standing in it burns, a lot (and you hop about: hot hot hot)
+        if (ME.alive && inLava(P.pos.x, P.pos.z, P.pos.y, t)) {
+          if ((burnT -= dt) < 0) { burnT = 0.25; hurt(9, 'the lava'); fxPart('fire', P.pos.clone().setY(lvl + 0.2), { life: 0.5, s0: 0.8, s1: 0.1, vel: V3(0, 3, 0), fade: true, spin: 0, color: 0xffe060, c1: 0xff3a00 }); }
+          if (P.onGround && (hopT -= dt) < 0) { hopT = 0.35; P.vel.y = Math.max(P.vel.y, 6.5); P.onGround = false; }
+        }
+        // what's built and lying about: wood in it catches fire
+        if (Math.random() < dt * 4) for (const pr of props) if (!pr.gone && pr.scrap && !pr.scrap.metal && pr.c.y - (pr.h ? pr.h.y : 0.3) < lvl && inLava(pr.c.x, pr.c.z, pr.c.y - 1, t)) ignite(pr);
+      },
+      end() { for (const m of parts) scene.remove(m); scene.remove(lava); mat.dispose(); LIGHT.want = 0; HEMI.groundColor.copy(hemiGround); },
     };
   },
 };

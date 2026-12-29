@@ -199,6 +199,7 @@ function netMessage(m) {
     if (m.c && m.c !== 'late') banner(`${p.name || 'SOMEONE'} IS OUT${m.c ? ' (' + m.c.toUpperCase() + ')' : ''}`, 'bad');
   } else if (m.t === 'nail') netNail(m);
   else if (m.t === 'pop') netPop(m);
+  else if (m.t === 'store') netStore(m);
   else if (m.t === 'smash') { const pr = props[m.i]; if (pr && !pr.gone) smashProp(pr, false); }
   else if (m.t === 'unnail') netUnnail(m);
   else if (m.t === 'trig') netTrig(m);
@@ -206,7 +207,6 @@ function netMessage(m) {
   else if (m.t === 'boom') netBoom(m);
   else if (m.t === 'zom') { if (ROUND.D.some(D => D.kind === 'zombies')) netZombies(m); }
   else if (m.t === 'zpunch') netZombiePunch(m);
-  else if (m.t === 'lava') { const V = ROUND.D.find(D => D.kind === 'volcano'); if (V) V.incoming(m); }
   else if (m.t === 'met') {
     const M = ROUND.D.find(D => D.kind === 'meteors');
     if (M) M.incoming(m);

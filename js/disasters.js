@@ -10,7 +10,7 @@
 //                apart, sucking you up and flinging you out.
 //   LIGHTNING    bolts at whoever's out in the open, the trees, and the tallest things built. Wood catches fire.
 //   ZOMBIES      (zombies.js) they climb out of the sea and come for you. They can't climb, but they bash walls.
-//   VOLCANO, ACID RAIN (more-disasters.js)
+//   ACID RAIN, NUKE, LAVA FLOW (more-disasters.js)
 //   HURRICANE    the sea rises, and great gusts throw anyone out in the open off their feet, toward the cliffs.
 // None of them warns you. But in the calm before, everyone's told which one's coming (see rounds.js).
 'use strict';
@@ -128,7 +128,7 @@ const DISASTERS = {};
 // (which can happen together: two at once)
 const DISASTER_PAIRS = {
   meteors: ['tornado', 'tsunami', 'zombies', 'acid'], tornado: ['meteors', 'acid'], zombies: ['meteors', 'hurricane', 'acid'],
-  tsunami: ['meteors', 'volcano'], hurricane: ['meteors', 'zombies'], volcano: ['tsunami', 'acid', 'zombies'], acid: ['tornado', 'zombies', 'volcano'],
+  tsunami: ['meteors'], hurricane: ['meteors', 'zombies'], acid: ['tornado', 'zombies'],
 };
 function startDisaster(kind, seed, el) {
   const D = DISASTERS[kind].make(seeded(seed));

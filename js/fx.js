@@ -30,7 +30,7 @@ const FX_MAT = {
   star: new THREE.MeshBasicMaterial({ color: 0xffd23a }),
   puff: toonM({ color: col(0xf2ead8), transparent: true }),
   drop: toonM({ color: col(0xe8fbff) }),
-  ember: new THREE.MeshBasicMaterial({ color: 0xffa020 }),
+  ember: new THREE.MeshBasicMaterial({ color: 0xffc030 }),
   chunk: toonM({ color: col(0x8a6a50) }),
   fire: new THREE.MeshBasicMaterial({ color: 0xff8a1a, transparent: true, depthWrite: false }),
 };
@@ -41,9 +41,9 @@ function fxMesh(kind) {
   let m = list.find(m => !m.visible);
   if (!m) {
     const own = kind === 'burst' || kind === 'fire' || kind === 'ring';   // (each its own colour, fading)
-    m = new THREE.Mesh(FX_GEO[kind], own ? new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, color: 0xff8a1a, side: kind === 'ring' ? THREE.DoubleSide : THREE.FrontSide }) : kind === 'smoke' ? toonM({ color: col(0x555050), transparent: true, depthWrite: false }) : FX_MAT[kind]);
+    m = new THREE.Mesh(FX_GEO[kind], own ? new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, color: 0xff8a1a, side: kind === 'ring' ? THREE.DoubleSide : THREE.FrontSide, fog: kind === 'ring' }) : kind === 'smoke' ? toonM({ color: col(0x555050), transparent: true, depthWrite: false }) : FX_MAT[kind]);
     if (kind !== 'burst' && kind !== 'fire' && kind !== 'ember' && kind !== 'ring' && kind !== 'smoke') outline(m, kind === 'star' ? 0.012 : 0.02);
-    m.renderOrder = kind === 'burst' ? 5 : kind === 'smoke' ? 4 : kind === 'fire' ? 3 : 0;
+    m.renderOrder = kind === 'burst' ? 6 : kind === 'fire' ? 5 : kind === 'smoke' ? 4 : 0;   // (fire in front of its smoke)
     scene.add(m); list.push(m);
   }
   m.visible = true;
@@ -220,29 +220,30 @@ const BLAST_LIGHTS = [];
 function fxExplosion(at, s = 1) {
   const rs = Math.sqrt(s);
   // the flash: white, then yellow
-  fxPart('burst', at, { life: 0.22, s0: 1.5 * s, s1: 11 * s, color: 0xffffff, fade: true });
-  fxPart('burst', at, { life: 0.45, s0: 1.2 * s, s1: 8 * s, color: 0xffd040, fade: true });
+  fxPart('burst', at, { life: 0.28, s0: 1.8 * s, s1: 13 * s, color: 0xffffff, fade: true });
+  fxPart('burst', at, { life: 0.55, s0: 1.4 * s, s1: 10 * s, color: 0xffc81a, fade: true });
+  fxPart('burst', at, { life: 0.8, s0: 1, s1: 7 * s, color: 0xff5a00, fade: true });
   // the fireball: balls of flame boiling out, white-hot to orange to dark red
   for (let i = 0; i < 26; i++) {
     const d = V3(rand(-1, 1), rand(0.1, 1.2), rand(-1, 1));
-    fxPart('fire', at.clone().addScaledVector(d, 0.6 * s), { life: rand(0.7, 1.3), delay: i < 8 ? 0 : rand(0, 0.15), s0: rand(1.9, 3.3) * s, s1: rand(0.3, 0.8) * s, fade: true, vel: d.multiplyScalar(rand(4, 8) * rs).add(V3(0, 2.5 * s, 0)), drag: 3, spin: 0, color: 0xfff6c0, c1: i % 3 ? 0xff4a0c : 0x8a1804 });
+    fxPart('fire', at.clone().addScaledVector(d, 0.6 * s), { life: rand(0.9, 1.6), delay: i < 8 ? 0 : rand(0, 0.15), s0: rand(1.9, 3.3) * s, s1: rand(0.3, 0.8) * s, fade: true, vel: d.multiplyScalar(rand(4, 8) * rs).add(V3(0, 2.5 * s, 0)), drag: 3, spin: 0, color: 0xffe000, c1: i % 3 ? 0xff4000 : 0xe01800 });
   }
   // ...and a mushroom of it, rolling up into the sky
-  for (let i = 0; i < 10; i++) fxPart('fire', at.clone().add(V3(rand(-0.4, 0.4) * s, rand(0.5, 1.5) * s, rand(-0.4, 0.4) * s)), { life: rand(1, 1.6), delay: rand(0.05, 0.25), s0: rand(1.6, 2.4) * s, s1: rand(0.6, 1.2) * s, fade: true, vel: V3(rand(-1.5, 1.5), rand(7, 11), rand(-1.5, 1.5)).multiplyScalar(rs), drag: 1.6, spin: 0, color: 0xffe080, c1: 0x7a1404 });
+  for (let i = 0; i < 10; i++) fxPart('fire', at.clone().add(V3(rand(-0.4, 0.4) * s, rand(0.5, 1.5) * s, rand(-0.4, 0.4) * s)), { life: rand(1, 1.6), delay: rand(0.05, 0.25), s0: rand(1.6, 2.4) * s, s1: rand(0.6, 1.2) * s, fade: true, vel: V3(rand(-1.5, 1.5), rand(7, 11), rand(-1.5, 1.5)).multiplyScalar(rs), drag: 1.6, spin: 0, color: 0xffc000, c1: 0xe02000 });
   // smoke: black at first, billowing up and spreading, going grey, hanging about a while
-  for (let i = 0; i < 24; i++) fxPart('smoke', at.clone().add(V3(rand(-1.2, 1.2) * s, rand(0.3, 2.5) * s, rand(-1.2, 1.2) * s)), { life: rand(2.6, 4.6), delay: rand(0.12, 0.7), s0: rand(1.6, 2.6) * s, s1: rand(4, 6.5) * s, vel: V3(rand(-1.6, 1.6), rand(2.4, 5.2), rand(-1.6, 1.6)).multiplyScalar(rs), drag: 0.8, spin: 0, color: 0x221c1a, c1: 0xaaa49c, fade: true });
+  for (let i = 0; i < 20; i++) fxPart('smoke', at.clone().add(V3(rand(-1.2, 1.2) * s, rand(0.3, 2.5) * s, rand(-1.2, 1.2) * s)), { life: rand(2.6, 4.6), delay: rand(0.35, 0.9), s0: rand(1.6, 2.6) * s, s1: rand(4, 6.5) * s, vel: V3(rand(-1.6, 1.6), rand(2.4, 5.2), rand(-1.6, 1.6)).multiplyScalar(rs), drag: 0.8, spin: 0, color: 0x3a2a22, c1: 0xb0aaa2, fade: true });
   // the shockwave, racing out along the ground, and a ring of dust behind it
   const gy = typeof terrainH === 'function' ? Math.max(terrainH(at.x, at.z), at.y - 1.2) : at.y;
-  fxPart('ring', V3(at.x, gy + 0.12, at.z), { life: 0.5, s0: 0.5 * s, s1: 13 * s, color: 0xfff4d8, fade: true });
-  fxPart('ring', V3(at.x, gy + 0.1, at.z), { life: 0.8, delay: 0.06, s0: 0.4 * s, s1: 8 * s, color: 0xffa040, fade: true });
+  fxPart('ring', V3(at.x, gy + 0.12, at.z), { life: 0.5, s0: 0.5 * s, s1: 13 * s, color: 0xfffbe8, fade: true });
+  fxPart('ring', V3(at.x, gy + 0.1, at.z), { life: 0.8, delay: 0.06, s0: 0.4 * s, s1: 8 * s, color: 0xff8a1a, fade: true });
   fxDust(at, 3.2 * s);
   // rocks and burning bits thrown everywhere, some trailing fire and smoke
   for (let i = 0; i < 26 * rs; i++) fxPart(i % 3 ? 'ember' : 'chunk', at, { life: rand(0.8, 1.7), vel: V3(rand(-1, 1), rand(0.6, 2), rand(-1, 1)).normalize().multiplyScalar(rand(9, 20) * rs), grav: 16, s0: rand(0.9, 1.9), s1: 0.3, trail: i % 4 === 0 });
   // a few smaller pops going off round it, just after
   for (let i = 0; i < 4; i++) {
     const p = at.clone().add(V3(rand(-1.5, 1.5) * s, rand(0.3, 1.6) * s, rand(-1.5, 1.5) * s)), dl = rand(0.12, 0.45);
-    fxPart('burst', p, { life: 0.2, delay: dl, s0: 0.5 * s, s1: 3 * s, color: 0xffe070, fade: true });
-    for (let k = 0; k < 4; k++) fxPart('fire', p, { life: rand(0.4, 0.7), delay: dl, s0: rand(0.9, 1.4) * s, s1: 0.2, fade: true, vel: V3(rand(-3, 3), rand(1, 4), rand(-3, 3)), spin: 0, color: 0xfff0a0, c1: 0xd03008 });
+    fxPart('burst', p, { life: 0.2, delay: dl, s0: 0.5 * s, s1: 3 * s, color: 0xfff080, fade: true });
+    for (let k = 0; k < 5; k++) fxPart('fire', p, { life: rand(0.4, 0.7), delay: dl, s0: rand(0.9, 1.4) * s, s1: 0.2, fade: true, vel: V3(rand(-3, 3), rand(1, 4), rand(-3, 3)), spin: 0, color: 0xffd800, c1: 0xff3000 });
   }
   // (the light: a few kept ready, so making one never stalls the game)
   let L = BLAST_LIGHTS.find(L => L.t <= 0) || BLAST_LIGHTS[0];
@@ -250,11 +251,11 @@ function fxExplosion(at, s = 1) {
   if (typeof hip === 'function' && hip().distanceTo(at) < 18 * s) FX.stop = Math.max(FX.stop, 0.05);   // (a tiny freeze, close up)
 }
 function fxLightsReady() {
-  for (let i = 0; i < 3; i++) { const light = new THREE.PointLight(0xff9a3a, 0, 30, 1.6); scene.add(light); BLAST_LIGHTS.push({ light, t: 0, s: 1 }); }
+  for (let i = 0; i < 3; i++) { const light = new THREE.PointLight(0xffa830, 0, 40, 1.4); scene.add(light); BLAST_LIGHTS.push({ light, t: 0, s: 1 }); }
 }
 fxLightsReady();
 function updateBlastLights(dt) {
-  for (const L of BLAST_LIGHTS) { L.t = Math.max(0, L.t - dt); const k = L.t / 0.9; L.light.intensity = 2.2 * L.s * k * k * (0.85 + 0.3 * Math.random()); L.light.distance = 9 + 9 * L.s; }
+  for (const L of BLAST_LIGHTS) { L.t = Math.max(0, L.t - dt); const k = L.t / 0.9; L.light.intensity = 4.5 * L.s * k * k * (0.85 + 0.3 * Math.random()); L.light.distance = 12 + 12 * L.s; }
 }
 
 // a meteor shattering: real-looking chunks of it fly off, glowing hot, bounce about and settle, cooling to
@@ -330,7 +331,7 @@ function updateFX(dt) {
     const puffy = p.kind === 'puff';
     const e = puffy ? Math.sin(Math.min(1, k * 3) * Math.PI / 2) * (1 - k) + 0.01 : 1 - (1 - k) * (1 - k);
     p.m.scale.setScalar(puffy ? p.s0 * 1.6 * e : p.s0 + (p.s1 - p.s0) * e);
-    if (p.fade) p.m.material.opacity = p.kind === 'smoke' ? Math.min(1, (1 - k) * 1.6) * 0.85 : 1 - k;
+    if (p.fade) p.m.material.opacity = p.kind === 'smoke' ? Math.min(1, (1 - k) * 1.6) * 0.85 : p.kind === 'fire' ? Math.min(1, (1 - k) * 2.5) : 1 - k;   // (fire stays solid and bright, then goes)
   }
   // the comic words follow the spot they popped up at (and don't pile up on each other: a newer one that would
   // cover an older one sits just above it instead)
