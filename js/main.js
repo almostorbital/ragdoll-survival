@@ -25,7 +25,7 @@ makeIsland();
 Math.random = trueRandom;   // (the island's built: properly random from here on. See ROOM in core.js)
 
 // (the props' models first: see dressScrap in build.js. If they won't load, the pieces stay plain boxes)
-const PROP_FILES = ['models/props.glb', 'models/props2.glb', 'models/props3.glb', 'models/props4.glb', 'models/props5.glb'];   // (props2: the chair and the bench; props3: the cone; props4: the pillar; props5: the balloon box)
+const PROP_FILES = ['models/props.glb', 'models/props2.glb', 'models/props3.glb', 'models/props4.glb', 'models/props5.glb', 'models/props6.glb'];   // (props2: the chair and the bench; props3: the cone; props4: the pillar; props5: the balloon box; props6: the desk fan)
 (function loadProps(i) {
   if (i >= PROP_FILES.length) { dressScrap(); loadRagdoll(); return; }
   new THREE.GLTFLoader().load(PROP_FILES[i], gltf => { keepModels(gltf); loadProps(i + 1); }, null, err => { console.warn(PROP_FILES[i], err); loadProps(i + 1); });

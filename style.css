@@ -839,3 +839,7 @@ body.touch #prompt { bottom: auto; top: 96px; font-size: 14px; }
 }
 
 
+
+/* the credits for models made by other people (on the menu) */
+#overlay .credits { margin: 10px 0 0; font-size: 11px; opacity: .6; }
+#overlay .credits a { color: inherit; }
