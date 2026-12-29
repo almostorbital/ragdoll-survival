@@ -38,7 +38,6 @@ const SCRAP_KINDS = [
   { name: 'fan', w: 0.72, h: 0.9, d: 0.5, mass: 1.2, color: 0x3aa0d8, n: 5, metal: true, gadget: 'fan', hp: 200 },   // (a desk fan: blows out of its front, its az. See gadgets.js)
   { name: 'balloon', w: 0.45, h: 0.4, d: 0.45, mass: 0.15, color: 0xe84a6a, n: 10, gadget: 'balloon', hp: 1 },   // (starts flat; blown up, it lifts: see gadgets.js)
   { name: 'button', model: 'button', w: 0.61, h: 0.36, d: 0.61, mass: 0.6, color: 0xe03030, n: 4, metal: true, gadget: 'button', hp: 200 },
-  ...JUNK_KINDS,   // (barrels, tyres, doors, a bathtub...: see junk.js)
 ];
 const BURN_T = 14, TREE_BURN_T = 16;
 
@@ -150,7 +149,7 @@ function buildScrap() {
   const q = new THREE.Quaternion(), e = new THREE.Euler();
   for (const T of TREES) T.leafColor = T.mats[1].color.clone();   // (for when they grow back after a fire)
   for (const K of SCRAP_KINDS) {
-    const mat = K.gadget || K.look ? null : K.fixed ? baseMaterial(K) : scrapMaterial(K);
+    const mat = K.gadget ? null : K.fixed ? baseMaterial(K) : scrapMaterial(K);
     for (let k = 0, tries = 0, N = K.n ? Math.max(1, Math.round(K.n * 0.65)) : 0; k < N && tries < 600; tries++) {   // (fewer: the island's smaller)
       // (the mischief: mostly hidden away. Bases: on flat open ground, well apart)
       const p = K.gadget && Math.random() < 0.75 ? hideSpot() : islandSpot(K.fixed ? -5 : -2); if (!p) continue; const [x, z] = p;
@@ -159,7 +158,7 @@ function buildScrap() {
       if (byCliff(x, z, Math.hypot(K.w, K.d) / 2 + 0.2)) continue;   // (not half in a cliff)
       const pr = addCrate(x, 0, z, K.w, K.h, K.d, K.color, K.mass, K.name);
       if (mat) pr.mesh.material = mat;
-      else { scene.remove(pr.mesh); pr.mesh = K.look ? junkMesh(K) : gadgetMesh(K); pr.gadget = K.gadget; if (K.look) scene.add(pr.mesh); }
+      else { scene.remove(pr.mesh); pr.mesh = gadgetMesh(K); pr.gadget = K.gadget; }
       pr.scrap = K; pr.fric = 0.75; pr.bounce = 0.05;
       e.set(0, rand(0, Math.PI * 2), 0); q.setFromEuler(e);
       placeBox(pr, V3(x, terrainH(x, z) + K.h / 2 + (K.fixed ? -0.08 : 0.02), z), q);
