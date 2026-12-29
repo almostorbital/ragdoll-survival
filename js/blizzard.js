@@ -15,7 +15,7 @@
 const SNOW = { on: false, depth: 0, slow: 0, fog: 0, sheet: null, data: null, tex: null, W: 0, D: 0, x0: 0, z0: 0, sx: 0, sz: 0, dirty: false };
 const EMBERS = [];
 ME.warm = 100;
-const SNOW_MAX = 0.55;   // (how deep it gets, on the flat: drifts are up to twice that)
+const SNOW_MAX = 1.0;    // (how deep it gets, on the flat: drifts are up to twice that)
 
 // ---------------------------------------------------------------- the snow lying on the ground
 // A white sheet over the whole island, raised off the ground by however deep the snow is. Its map over the
@@ -235,7 +235,7 @@ DISASTERS.blizzard = {
         const k = smooth(0, 4, t) * (1 - smooth(42, 46, t)), m = melt(t);
         const g = !!gusts.find(G => t >= G[0] && t < G[1]);
         // the wind: always blowing, and gusting hard now and then
-        WIND.state = g ? 'gust' : 'warn'; WIND.t = Infinity; WIND.dir.copy(wind); WIND.boost = (g ? 1.9 : 2.5) * k;
+        WIND.state = g ? 'gust' : 'warn'; WIND.t = Infinity; WIND.dir.copy(wind); WIND.boost = (g ? 1.0 : 1.4) * k;
         if (g && !was) {
           wakeLightProps(); sfx('roar', hip().clone().addScaledVector(wind, -8), 0.8); FX.shake = Math.max(FX.shake, 0.15);
           // (it blows out a small fire out in the open)
@@ -276,9 +276,9 @@ DISASTERS.blizzard = {
         // the cold: out in it, you freeze; by a big enough fire you warm up again
         if (ME.alive && m > 0.5) {
           const h = hip(), heat = heatAt(h.x, h.y, h.z);
-          const roof = roofOver(body.pos[0]) ? 0.5 : 1, lee = 1 - 0.5 * (playerBody.shelter || 0);
-          ME.warm = clamp(ME.warm + (30 * heat - 5 * k * roof * lee * (g ? 1.4 : 1)) * dt, 0, 100);
-          if (ME.warm <= 0 && (coldT -= dt) < 0) { coldT = 0.5; hurt(4, 'the cold'); }
+          const roof = roofOver(body.pos[0]) ? 0.8 : 1, lee = 1 - 0.2 * (playerBody.shelter || 0);   // (a roof, or out of the wind, helps a little: only a fire really warms you)
+          ME.warm = clamp(ME.warm + (30 * heat - 7 * k * roof * lee * (g ? 1.3 : 1)) * dt, 0, 100);
+          if (ME.warm <= 0 && (coldT -= dt) < 0) { coldT = 0.5; hurt(5, 'the cold'); }
           if (ME.warm < 40 && Math.random() < dt * 2) fxPart('puff', body.pos[0].clone().addScaledVector(fwdOf(P.yaw || 0), 0.25), { life: 0.8, vel: V3(0, 0.5, 0), s0: 0.12, s1: 0.4, color: 0xffffff });   // (your breath, in the cold)
         }
         if (m < 0.5) ME.warm = Math.min(100, ME.warm + 40 * dt);

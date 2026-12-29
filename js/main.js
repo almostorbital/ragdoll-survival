@@ -139,7 +139,7 @@ function frame(now) {
       if (!ME.alive) continue;
       const slam = slammed(body);   // (knocked into a tree: ouch)
       if (slam) { fxSlam(body, slam); P.dmg += slam * 1.2; P.slammed = true; hurt(slam * 2.5, 'a crash'); }
-      const hitBy = bodyHitsProps();
+      const hit = bodyHitsProps(), hitBy = hit && !(hit.thrust > 0 || hit.group) ? hit : null;   // (a rocket going, or a flying build you're riding: it doesn't hurt)
       if (hitBy && !body.limp && !(P.hitT > 0)) {
         const [dm, heft] = propHit(hitBy), dir = propDir(hitBy, body, _t);
         debris(hitBy);

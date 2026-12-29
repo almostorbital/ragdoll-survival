@@ -111,8 +111,8 @@ function collideWorld(p, prev, r, bounce = 0.1, fric = 0.8) {
     const D = islandD(p.x, p.z);   // (how far out past the edge)
     const h = D < r ? terrainH(p.x, p.z) : 0;
     if (D < r && p.y < h + r) {
-      if (p.y > h - 0.6 || D < -0.6) {
-        if (D < 0) {
+      if (p.y > h - 0.6 || D < 0) {
+        if (D < 0 && p.y > h - 2.5) {
           // the ground's slope here (from the heights either side), and push out along it
           const e = 0.05, gx = (terrainH(p.x + e, p.z) - terrainH(p.x - e, p.z)) / (2 * e), gz = (terrainH(p.x, p.z + e) - terrainH(p.x, p.z - e)) / (2 * e);
           CN.set(-gx, 1, -gz).normalize();

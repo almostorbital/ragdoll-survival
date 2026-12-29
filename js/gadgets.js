@@ -201,9 +201,8 @@ function matchShape(G) {
 // a button pressed (or a seat's E): every bomb and thruster joined to it, or lying close by, goes. mine: you
 // did it (tell everyone)
 // (only: just this one, clicked on: see build.js. Not everything on the build with it)
-function trigger(src, mine, only) {
+function trigger(src, mine, only, said) {
   if (!src || src.gone) return;
-  if (mine && NET.on) netSend({ t: 'trig', i: props.indexOf(src), o: only ? 1 : undefined });
   if (src.gadget === 'button') pressButton(src);
   const joined = only ? [src] : joinedTo(src), set = new Set(joined);
   if (!only) for (const pr of props) if (pr.scrap && pr.scrap.gadget && !pr.gone && !set.has(pr) && pr.c.distanceTo(src.c) < 2.5 && (pr.scrap.gadget === 'bomb' || pr.scrap.gadget === 'thruster' || pr.scrap.gadget === 'fan' || pr.scrap.gadget === 'balloon' || pr.scrap.gadget === 'box')) set.add(pr);
@@ -214,13 +213,17 @@ function trigger(src, mine, only) {
   if (bals.length) { for (const b of bals) blowUp(b); balloonsLift(bals[0]); }
   // (fans: switched on, or off)
   const fans = [...set].filter(pr => pr.scrap.gadget === 'fan' && !pr.gone);
-  if (fans.length) { const on = !fans.some(f => f.on); for (const f of fans) { f.on = on; if (f.batt == null) f.batt = FAN_BATT; } sfx('fan', src.c, on); }
+  const rockets = [...set].filter(pr => pr.scrap.gadget === 'thruster' && !pr.gone);
+  // (on, or off: whoever clicked decides, and tells everyone which. said: what they said)
+  const fanOn = said && said.fan != null ? !!said.fan : !fans.some(f => f.on);
+  const rkOn = said && said.rk != null ? !!said.rk : !rockets.some(pr => pr.thrust > 0);
+  if (mine && NET.on) netSend({ t: 'trig', i: props.indexOf(src), o: only ? 1 : undefined, fan: fans.length ? +fanOn : undefined, rk: rockets.length ? +rkOn : undefined });
+  if (fans.length) { const on = fanOn; for (const f of fans) { f.on = on; if (f.batt == null) f.batt = FAN_BATT; } sfx('fan', src.c, on); }
   let bombs = 0;
   for (const pr of set) if (pr.scrap.gadget === 'bomb') lightFuse(pr, only ? 2.5 : 0.25 + 0.12 * bombs++, false);   // (clicked on: time to run)
-  const rockets = [...set].filter(pr => pr.scrap.gadget === 'thruster' && !pr.gone);
   if (!rockets.length) return;
   // (already firing: that's them off. Otherwise: on)
-  const on = !rockets.some(pr => pr.thrust > 0);
+  const on = rkOn;
   for (const r of rockets) {
     if (!on) { r.thrust = 0; continue; }
     // (welded to something: the whole thing, everything welded together with it, takes off)
@@ -403,7 +406,7 @@ function seatPose(goal) {
 }
 
 // (from a friend online)
-function netTrig(m) { const pr = props[m.i]; if (pr) trigger(pr, false, !!m.o); }
+function netTrig(m) { const pr = props[m.i]; if (pr) trigger(pr, false, !!m.o, m); }
 function netFuse(m) { const pr = props[m.i]; if (pr) lightFuse(pr, m.f, false); }
 function netBoom(m) { const pr = props[m.i]; if (pr) explode(pr, V3(m.x, m.y, m.z), false); }
 

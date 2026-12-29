@@ -188,7 +188,10 @@ DISASTERS.tsunami = {
   name: 'TSUNAMI', dur: 42,
   prep: 'Build up high: a tower on top of a plateau. The flood covers nearly everything, even most plateaus, and it drags you out to sea.',
   make(r) {
-    const a = r() * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a), H0 = 16 + r() * 2, FLOOD = 7.8 + r() * 0.6, salt = Math.floor(r() * 1000);
+    // (there's always a way: the top of the highest plateau stays above it all, the wave and the flood. Get up
+    // there (climb the pillars in its cliff, or build your way up), or build a tower higher still)
+    const safe = MESAS.length ? Math.max(...MESAS.map(M => terrainH(M.x, M.z))) : 6;
+    const a = r() * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a), H0 = Math.min(16 + r() * 2, safe - SEA.base - 0.9), FLOOD = Math.min(7.8 + r() * 0.6, safe - SEA.base - 2), salt = Math.floor(r() * 1000);
     let lastS = 1, roarT = 0;
     const passed = new Set();
     return {
