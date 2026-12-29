@@ -43,7 +43,7 @@ function isSheltered(B) {
   const hip = hipMid(B.pos, _sp), x0 = hip.x, z0 = hip.z, y = hip.y + 0.25 * S;
   for (let d = 0.5; d <= 3.6; d += 0.45) {
     const x = x0 - WIND.dir.x * d, z = z0 - WIND.dir.z * d;
-    if (terrainH(x, z) > y) return true;   // (over the brow of a hill)
+    if (terrainH(x, z) + snowDepthAt(x, z) > y) return true;   // (over the brow of a hill, or a snowdrift)
     _sp.set(x, y, z);
     for (const s of solids) if (!s.noGrab && Math.abs(s.c.x - x) < s.rad + 0.5 && Math.abs(s.c.z - z) < s.rad + 0.5 && obbContact(s, _sp, 0.4) > 0) return true;
     for (const pr of props) if (pr.type === 'box' && (pr.mass >= 5 || pr.nailed) && Math.abs(pr.c.x - x) < 1.5 && Math.abs(pr.c.z - z) < 1.5 && obbContact(pr, _sp, 0.4) > 0) return true;

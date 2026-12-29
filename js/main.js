@@ -59,6 +59,25 @@ function pauseGame() {
   showMenu(true);
 }
 $('play').onclick = startGame;
+// TEST A DISASTER (on the menu): pick one, and it starts right now. (Online, only the host can: it's their clock)
+$('testBtn').onclick = () => {
+  const L = $('testList'), open = L.style.display === 'none';
+  L.style.display = open ? '' : 'none';
+  if (!open) return;
+  L.innerHTML = '';
+  if (NET.on && !isHost()) { L.innerHTML = '<p>Only the host can start a disaster.</p>'; return; }
+  for (const k of Object.keys(DISASTERS)) {
+    const b = document.createElement('button'); b.className = 'tiny'; b.textContent = DISASTERS[k].name;
+    b.onclick = () => {
+      if (!ready) return;
+      L.style.display = 'none';
+      startGame();
+      if (!ME.alive) comeBack();
+      setPhase(ROUND.n + 1, 'disaster', [k], (trueRandom() * 2 ** 31) | 0, 0);
+    };
+    L.appendChild(b);
+  }
+};
 // (letting go of the mouse, with Esc, pauses; and so does Esc or P if the mouse wasn't locked)
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) pauseGame(); });
 addEventListener('keydown', e => { if ((e.code === 'Escape' || e.code === 'KeyP') && playing && !document.pointerLockElement) pauseGame(); });

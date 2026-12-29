@@ -42,7 +42,7 @@ DISASTERS.acid = {
 // It leaves its landing spot glowing and burning hot for the rest of the round.
 DISASTERS.nuke = {
   name: 'NUKE', dur: 34, rare: 0.75,
-  prep: '',
+  prep: 'A NUKE! Build a bunker: walls round you and a roof over your head, and the blast can\'t touch you.',
   make(r) {
     const [gx, gz] = spotWith(r, -6), GZ = V3(gx, terrainH(gx, gz), gz), T0 = 13, WAVE = 38, REACH = 75;
     // the bomb: an original cartoon bomb, fat and finned, yellow and black, falling nose first
@@ -141,10 +141,11 @@ DISASTERS.nuke = {
           if (d < rw) {
             hitMe = true;
             if (d < REACH) {
-              const k = 1 - d / REACH, cover = firstInWay(GZ.clone().setY(GZ.y + 1.5), hip()) ? 0.2 : 1;
+              const k = 1 - d / REACH, wall = firstInWay(GZ.clone().setY(GZ.y + 1.5), hip()), cover = wall && roofOver(body.pos[0]) ? 0 : wall ? 0.35 : 1;   // (in a bunker: safe. Just behind a wall: hurt, not thrown)
               const out = V3(hip().x - GZ.x, 0, hip().z - GZ.z); if (out.lengthSq() < 1e-4) out.set(1, 0, 0); out.normalize();
               FX.shake = Math.max(FX.shake, 0.6 + 1 * k);
               if (cover === 1) { P.seat = null; fling(out.multiplyScalar(16 + 38 * k).setY(9 + 18 * k), 50 * k); }
+              if (cover === 0) banner('SAFE IN YOUR BUNKER!', 'good');
               hurt((130 * k * k + 10 * k) * cover, 'the nuke');
             }
           }

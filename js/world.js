@@ -106,6 +106,10 @@ function resolve(p, prev, n, depth, bounce, fric) {
 let lastSolid = null;
 function collideWorld(p, prev, r, bounce = 0.1, fric = 0.8) {
   let ground = 0;
+  // (the frozen sea, in a blizzard: you can walk on it)
+  if (SNOW.frozen && p.y < SNOW.iceY + r && p.y > SNOW.iceY - 1.5 && islandD(p.x, p.z) > -0.3) {
+    CN.set(0, 1, 0); resolve(p, prev, CN, SNOW.iceY + r - p.y, bounce, 0.35); ground = 1; lastSolid = ISLAND;
+  }
   // the island's lawn, hills and all (and its cliffs, just below the edge)
   if (p.y < TERRAIN_MAX + r && p.y > -ISLAND_DEPTH) {
     const D = islandD(p.x, p.z);   // (how far out past the edge)
@@ -152,7 +156,8 @@ function groundAt(x, y, z, up = 0.45, extra) {
   let best = -Infinity; groundSolid = null;
   if (onIsland(x, z)) {
     const h = terrainH(x, z);
-    if (y + up >= h - 2) { best = h; groundSolid = ISLAND; }   // (-2: if a fast fall carried you just past the top in one step, you still land)
+    if (y + up >= h - 2) { best = h; groundSolid = ISLAND; }
+  } else if (SNOW.frozen && y + up >= SNOW.iceY - 2) { best = SNOW.iceY; groundSolid = ISLAND;   // (the frozen sea: see blizzard.js)   // (-2: if a fast fall carried you just past the top in one step, you still land)
   }
   const check = s => {
     if (Math.abs(x - s.c.x) > s.rad || Math.abs(z - s.c.z) > s.rad) return;
