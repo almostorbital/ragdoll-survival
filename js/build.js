@@ -29,6 +29,7 @@ const SCRAP_KINDS = [
   // (the user's traffic cone, from "cone prop": 0.3 of the model's size (its whole size, with its modifiers: 2.2 m wide, 2.8 m tall). Plastic: acid doesn't eat it)
   { name: 'cone', model: 'Cylinder', turn: 0, scale: 0.3, w: 0.67, h: 0.84, d: 0.67, mass: 0.8, color: 0xff7a1a, n: 6, metal: true, hp: 120 },
   // gadgets (see gadgets.js)
+  { name: 'lighter', model: 'lighter', turn: 0, scale: 0.07, w: 0.6, h: 0.81, d: 0.15, mass: 0.6, color: 0x9a9ca2, n: 5, metal: true, gadget: 'lighter', hp: 200 },   // (a big lighter: pull its lid open, then light it, and its flame sets wood alight. The model: "Zippo Lighter - 60s Style" by Kingy, CC BY-NC 4.0, credited in index.html)
   { name: 'bomb', model: 'bomb', w: 0.79, h: 0.46, d: 0.46, mass: 1.5, color: 0x2a2a34, n: 5, metal: true, gadget: 'bomb', hp: 100 },
   { name: 'thruster', model: 'thruster', w: 0.6, h: 0.46, d: 0.6, mass: 2, color: 0xd04a3a, n: 4, metal: true, gadget: 'thruster', hp: 300 },
   // (the user's chair and bench, from "game props chair for disasters": turned round so you sit facing out of
@@ -255,6 +256,12 @@ function propModel(K) {
         // (the fan's blades: turning round their own middle, about the way it blows)
         if (!p.mid) { p.geo.computeBoundingBox(); p.mid = p.geo.boundingBox.getCenter(V3()); p.geo = p.geo.clone().translate(-p.mid.x, -p.mid.y, -p.mid.z); m.geometry = p.geo; m.children.forEach(c => c.geometry = p.geo); }
         m.position.copy(p.mid); mesh.userData.blades = m; m.userData.ax = 'z';
+      }
+      if (K.gadget === 'lighter' && /lid/.test(p.obj || '')) {
+        // (the lighter's lid: hinged at its bottom corner, on the -x side, so it flips open sideways)
+        if (!p.hinge) { p.geo.computeBoundingBox(); const bb = p.geo.boundingBox; p.hinge = V3(bb.min.x, bb.min.y, 0); p.geo = p.geo.clone().translate(-p.hinge.x, -p.hinge.y, 0); }
+        m.geometry = p.geo; m.children.forEach(c => c.geometry = p.geo);
+        m.position.copy(p.hinge); mesh.userData.lid = m;
       }
       if (K.gadget === 'box' && /door/.test(p.obj || '')) {
         // (a lid flap: hinged along its outside edge, so it swings up and open)
@@ -500,6 +507,10 @@ function updateBuild(dt) {
       if (hit('punch') && !(pr.fuse > 0)) lightFuse(pr, FUSE_T, true);
     }
     if (pr.gadget === 'thruster') keys = 'it pushes the way the yellow arrow points · ' + keys;
+    if (pr.gadget === 'lighter') {
+      keys = `${keyName(BINDS.punch[0])}: ${LIGHTER_DO[pr.lt || 0]}` + (pr.lt === 2 ? ' · touch its flame to wood' : '') + ' · ' + keys;
+      if (hit('punch')) trigger(pr, true, true);
+    }
     if (pr.gadget === 'fan') {
       keys = `${keyName(BINDS.punch[0])}: ${pr.on ? 'switch it off' : 'switch it on: it flies you where you look'} · ` + keys;
       if (hit('punch')) trigger(pr, true);
@@ -507,7 +518,7 @@ function updateBuild(dt) {
     if (pr.gadget === 'balloon') keys = pr.inflated ? 'it holds you up: jump! · let go and it floats away · ' + keys : `${keyName(BINDS.punch[0])}: blow it up · or weld it on, and a button blows it up · ` + keys;
     if (pr.gadget === 'balloon' && !pr.inflated && hit('punch')) trigger(pr, true);
     if (pr.gadget === 'balloon' && boxUnder(pr)) keys = 'let go: put it in the box · ' + keys;
-    if (typeof TOUCH !== 'undefined' && TOUCH.on && pr.gadget !== 'fan' && pr.gadget !== 'bomb') keys = '';   // (on a phone, the buttons say it)
+    if (typeof TOUCH !== 'undefined' && TOUCH.on && pr.gadget !== 'fan' && pr.gadget !== 'bomb' && pr.gadget !== 'lighter') keys = '';   // (on a phone, the buttons say it)
     P.hint = BUILD.failT > 0 ? 'It has to touch the ground, a boulder, or something welded!' : BUILD.canWeld ? `${keyName(BINDS.build[0])}: weld it` + (keys ? ' · ' + keys : '') : 'Put it against something to weld it' + (keys ? ' · ' + keys : '');
     if (hit('build')) {
       if (nail(pr, true)) P.regrab = true;
@@ -534,12 +545,12 @@ function updateBuild(dt) {
   if (!holding() && (BUILD.useT = (BUILD.useT || 0) - dt) < 0) {
     BUILD.useT = 0.12; BUILD.use = null;
     const a = aimAt(null, 4), g = a && a[2];
-    if (g && !g.gone && g.c.distanceTo(chest) < 4.3 && ['bomb', 'balloon', 'fan', 'thruster', 'box'].includes(g.gadget) && !(g.gadget === 'bomb' && g.fuse > 0) && !(g.gadget === 'balloon' && g.inflated)) BUILD.use = g;
+    if (g && !g.gone && g.c.distanceTo(chest) < 4.3 && ['bomb', 'balloon', 'fan', 'thruster', 'box', 'lighter'].includes(g.gadget) && !(g.gadget === 'bomb' && g.fuse > 0) && !(g.gadget === 'balloon' && g.inflated)) BUILD.use = g;
   }
   if (holding()) BUILD.use = null;
   const u = BUILD.use;
   if (u && !u.gone) {
-    const g = u.gadget, what = g === 'box' ? (u.open ? 'close it' : 'open it') + ` (${(u.inside || []).length} balloon${(u.inside || []).length === 1 ? '' : 's'} inside)` : g === 'bomb' ? 'light the fuse' : g === 'balloon' ? 'blow it up' : g === 'fan' ? (u.on ? 'switch it off' : 'switch it on') : u.thrust > 0 ? 'switch it off' : 'fire it';
+    const g = u.gadget, what = g === 'box' ? (u.open ? 'close it' : 'open it') + ` (${(u.inside || []).length} balloon${(u.inside || []).length === 1 ? '' : 's'} inside)` : g === 'bomb' ? 'light the fuse' : g === 'balloon' ? 'blow it up' : g === 'fan' ? (u.on ? 'switch it off' : 'switch it on') : g === 'lighter' ? LIGHTER_DO[u.lt || 0] : u.thrust > 0 ? 'switch it off' : 'fire it';
     if (!P.hint || P.hint.startsWith('Hold')) P.hint = `${keyName(BINDS.punch[0])}: ${what}` + (u.nailed || u.group ? ` · ${keyName(BINDS.build[0])}: pry it off` : '');
     if (hit('punch')) { trigger(u, true, true); BUILD.useT = 0.3; }   // (BUILD.use stays set this frame: no punch as well)
   }
@@ -580,7 +591,7 @@ const woody = pr => pr.scrap && !pr.scrap.metal && !pr.gone;
 function ignite(thing) {
   if (thing.gadget === 'bomb') { if (!thing.gone) lightFuse(thing, 0.8 + Math.random() * 0.6, false); return; }   // (fire and a bomb...)
   if (thing.fire > 0 || thing.burnt) return;
-  if (thing.pts) return;   // (pieces don't burn: not wood, not metal)
+  if (thing.pts && !SNOW.on) return;   // (pieces don't burn (the user's call), except in a blizzard: there you need a fire. See blizzard.js)
   thing.fire = 0.001;
 }
 function burnAway(pr) {

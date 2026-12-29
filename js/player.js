@@ -682,7 +682,7 @@ function tryGrab(h, hand, r) {
 function updateHands() {
   P.hint = '';
   if (body.limp) { P.punch = P.kick = null; return; }
-  if (hit('punch') && !(CARRY.pr && (CARRY.pr.gadget === 'bomb' || CARRY.pr.gadget === 'fan' || CARRY.pr.gadget === 'balloon')) && !BUILD.use && !P.seat) startPunch();   // (or clicking on a bomb, a fan...: see build.js)   // (holding a bomb, left click lights it: see build.js)
+  if (hit('punch') && !(CARRY.pr && (CARRY.pr.gadget === 'bomb' || CARRY.pr.gadget === 'fan' || CARRY.pr.gadget === 'balloon' || CARRY.pr.gadget === 'lighter')) && !BUILD.use && !P.seat) startPunch();   // (or clicking on a bomb, a fan...: see build.js)   // (holding a bomb, left click lights it: see build.js)
   if (hit('kick') && !P.seat) startKick();
   if (P.hang) {
     P.hint = P.ledge !== null ? 'W / Space: climb up · A / D: shimmy · let go: drop' : 'A / D: shimmy · W / S: swing · let go: drop';

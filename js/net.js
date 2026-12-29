@@ -217,7 +217,7 @@ function netMessage(m) {
   else if (m.t === 'trig') netTrig(m);
   else if (m.t === 'fuse') netFuse(m);
   else if (m.t === 'boom') netBoom(m);
-  else if (m.t === 'putout') { const pr = props[m.i]; if (pr && pr.fire > 0) fireOut(pr); }   // (the wind blew a fire out: see blizzard.js)
+  else if (m.t === 'putout') { const pr = props[m.i]; if (pr && (pr.fire > 0 || pr.lt === 2)) fireOut(pr); }   // (the wind blew a fire out: see blizzard.js)
   else if (m.t === 'zom') { if (ROUND.D.some(D => D.kind === 'zombies')) netZombies(m); }
   else if (m.t === 'zpunch') netZombiePunch(m);
   else if (m.t === 'met') {

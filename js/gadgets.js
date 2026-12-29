@@ -50,6 +50,9 @@ function gadgetMesh(K) {
     add(new THREE.BoxGeometry(0.7, 0.2, 0.7), 0x3a7fd0, 0, -0.125, 0);
     add(new THREE.BoxGeometry(0.62, 0.06, 0.6), 0x5aa0ee, 0, 0.0, -0.02, 0.015);   // (the cushion)
     add(new THREE.BoxGeometry(0.7, 0.42, 0.1), 0x3a7fd0, 0, 0.0, 0.3);              // (the back)
+  } else if (K.gadget === 'lighter') {
+    add(new THREE.BoxGeometry(0.6, 0.5, 0.15), 0x9a9ca2, 0, -0.15, 0);
+    add(new THREE.BoxGeometry(0.6, 0.3, 0.15), 0xb0b2b8, 0, 0.255, 0, 0.02);
   } else if (K.gadget === 'fan') {
     // a cartoon desk fan: a round foot, a stalk, and its head (a motor at the back; a cage, with the blades
     // turning in it, at the front). It blows out of its front: +z, its az. (Its box: 0.72 x 0.9 x 0.5)
@@ -217,7 +220,9 @@ function trigger(src, mine, only, said) {
   // (on, or off: whoever clicked decides, and tells everyone which. said: what they said)
   const fanOn = said && said.fan != null ? !!said.fan : !fans.some(f => f.on);
   const rkOn = said && said.rk != null ? !!said.rk : !rockets.some(pr => pr.thrust > 0);
-  if (mine && NET.on) netSend({ t: 'trig', i: props.indexOf(src), o: only ? 1 : undefined, fan: fans.length ? +fanOn : undefined, rk: rockets.length ? +rkOn : undefined });
+  const lt = src.gadget === 'lighter' ? (said && said.lt != null ? said.lt : ((src.lt || 0) + 1) % 3) : undefined;
+  if (mine && NET.on) netSend({ t: 'trig', i: props.indexOf(src), o: only ? 1 : undefined, fan: fans.length ? +fanOn : undefined, rk: rockets.length ? +rkOn : undefined, lt });
+  if (lt != null) setLighter(src, lt);
   if (fans.length) { const on = fanOn; for (const f of fans) { f.on = on; if (f.batt == null) f.batt = FAN_BATT; } sfx('fan', src.c, on); }
   let bombs = 0;
   for (const pr of set) if (pr.scrap.gadget === 'bomb') lightFuse(pr, only ? 2.5 : 0.25 + 0.12 * bombs++, false);   // (clicked on: time to run)
@@ -287,7 +292,7 @@ function vanish(pr) {
 
 // ---------------------------------------------------------------- every frame
 function updateGadgets(dt) {
-  updateBoxes(dt);
+  updateBoxes(dt); updateLighters(dt);
   for (const pr of props) {
     const G = pr.scrap && pr.scrap.gadget;
     if (!G || pr.gone) continue;
@@ -406,6 +411,36 @@ function seatPose(goal) {
 }
 
 // (from a friend online)
+// ---------------------------------------------------------------- the lighter
+// Shut; pull its lid open; light it (a flame on top); shut it again (out). Its flame sets wood and trees alight,
+// so it's how you start a fire (and in a blizzard, the fire that keeps you alive). Knocked over, its flame goes
+// out; and a gust in the open blows it out too (see blizzard.js).
+const LIGHTER_DO = ['pull it open', 'light it', 'snap it shut'];
+function setLighter(pr, s) {
+  if ((pr.lt || 0) === s) return;
+  pr.lt = s;
+  if (s === 1) sfx('click');
+  if (s === 2) { sfx('click'); sfx('fuse', pr.c); }
+  if (s === 0) sfx('click');
+}
+const _lf = V3();
+const lighterFlame = pr => _lf.copy(pr.c).addScaledVector(pr.ay, pr.h.y + 0.07);
+function updateLighters(dt) {
+  for (const pr of props) {
+    if (pr.gadget !== 'lighter' || pr.gone) continue;
+    const lid = pr.mesh.userData.lid;
+    if (lid) lid.rotation.z += ((pr.lt ? 1.95 : 0) - lid.rotation.z) * (1 - Math.exp(-14 * dt));
+    if (pr.lt !== 2) continue;
+    if (pr.ay.y < 0.3 || pr.c.y < waterH(pr.c.x, pr.c.z)) { pr.lt = 1; fxPart('puff', lighterFlame(pr), { life: 0.5, s0: 0.15, s1: 0.4, vel: V3(0, 1, 0), color: 0xcccccc }); continue; }   // (tipped over, or in water: out)
+    const f = lighterFlame(pr);
+    if (Math.random() < dt * 30) fxPart('fire', f.clone().add(V3(rand(-0.02, 0.02), 0.02, rand(-0.02, 0.02))), { life: rand(0.2, 0.35), s0: rand(0.2, 0.3), s1: 0.04, fade: true, vel: V3(0, rand(0.8, 1.4), 0), spin: 0, color: 0xffd040, c1: 0xff6a00 });
+    if (SNOW.on && (pr.lightT = (pr.lightT || 0) - dt) < 0) {   // (it lights things in a blizzard: otherwise nothing burns, the user's call)
+      pr.lightT = 0.2;
+      for (const o of props) if (woody(o) && !(o.fire > 0) && Math.abs(o.c.x - f.x) < o.rad + 0.5 && Math.abs(o.c.z - f.z) < o.rad + 0.5 && obbContact(o, f, 0.22) > 0) ignite(o);
+      for (const T of TREES) if (!T.fire && !T.burnt && Math.hypot(T.x - f.x, T.z - f.z) < (T.r || 1) * 0.8 && f.y > T.y0 && f.y < T.top) ignite(T);
+    }
+  }
+}
 function netTrig(m) { const pr = props[m.i]; if (pr) trigger(pr, false, !!m.o, m); }
 function netFuse(m) { const pr = props[m.i]; if (pr) lightFuse(pr, m.f, false); }
 function netBoom(m) { const pr = props[m.i]; if (pr) explode(pr, V3(m.x, m.y, m.z), false); }

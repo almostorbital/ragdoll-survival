@@ -193,6 +193,7 @@ function heatAt(x, y, z) {
   let heat = 0;
   for (const pr of props) if (pr.fire > 0 && !pr.gone) { const d = Math.hypot(pr.c.x - x, pr.c.z - z, Math.max(0, Math.abs(pr.c.y - y) - 1)); if (d < 4) heat += 0.35 * (1 - d / 4); }
   for (const T of TREES) if (T.fire > 0) { const d = Math.hypot(x - T.x, z - T.z); if (d < 5) heat += 0.9 * (1 - d / 5); }
+  for (const pr of props) if (pr.lt === 2 && !pr.gone) { const d = pr.c.distanceTo(V3(x, y, z)); if (d < 1.5) heat += 0.1 * (1 - d / 1.5); }   // (a lighter's flame: hardly anything)
   for (const E of EMBERS) { const d = Math.hypot(x - E.x, z - E.z); if (d < 2.5) heat += 0.12 * (1 - d / 2.5) * (1 - E.t / EMBER_T); }
   return heat;
 }
@@ -214,7 +215,7 @@ function fireExposed(pr) {
   return true;
 }
 // a fire going out (blown out by the wind): a puff of smoke
-function fireOut(pr) { pr.fire = 0; fxPart('puff', pr.c, { life: 0.8, s0: 0.6, s1: 1.4, vel: V3(WIND.dir.x * 3, 1.5, WIND.dir.z * 3), color: 0xbbbbbb }); }
+function fireOut(pr) { if (pr.lt === 2) pr.lt = 1; pr.fire = 0; fxPart('puff', pr.c, { life: 0.8, s0: 0.6, s1: 1.4, vel: V3(WIND.dir.x * 3, 1.5, WIND.dir.z * 3), color: 0xbbbbbb }); }
 
 // ---------------------------------------------------------------- the disaster
 DISASTERS.blizzard = {
@@ -239,7 +240,7 @@ DISASTERS.blizzard = {
         if (g && !was) {
           wakeLightProps(); sfx('roar', hip().clone().addScaledVector(wind, -8), 0.8); FX.shake = Math.max(FX.shake, 0.15);
           // (it blows out a small fire out in the open)
-          if (isHost()) for (const pr of props) if (pr.fire > 0 && !pr.gone && fireExposed(pr)) { netSend({ t: 'putout', i: props.indexOf(pr) }); fireOut(pr); }
+          if (isHost()) for (const pr of props) if (!pr.gone && (pr.fire > 0 || pr.lt === 2) && fireExposed(pr)) { netSend({ t: 'putout', i: props.indexOf(pr) }); fireOut(pr); }
         }
         was = g;
         // the snow: falling (blown along sideways in a gust), and piling up
