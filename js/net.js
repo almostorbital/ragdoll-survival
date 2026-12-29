@@ -9,6 +9,9 @@
 // rounds.js): it says when each disaster starts, and which, and keeps the scores.
 // If the host leaves, someone else takes over the room.
 'use strict';
+// (which version of the game this is: from the ?v= on this script in index.html. Everyone in a room has to be
+// on the same one, or their islands come out different)
+const GAME_V = ((document.currentScript && /[?&]v=(\d+)/.exec(document.currentScript.src)) || [0, '0'])[1];
 const NET = {
   on: !!ROOM, ws: null, ready: false, host: false, peers: new Map(), sendT: 0, lookSent: '', status: '', slot: 0,
 };
@@ -77,7 +80,7 @@ function peerStart() {
         const id = 'P' + Math.random().toString(36).slice(2, 7);
         link.conns.set(id, conn); link.heard.set(id, performance.now());
         conn.peerName = id;
-        conn.send(JSON.stringify({ t: 'welcome', id, slot }));
+        conn.send(JSON.stringify({ t: 'welcome', id, slot, v: GAME_V }));
         addPeer(id, slot);
         // (tell the newcomer about everyone already here, and the round, and the scores)
         for (const [pid, p] of NET.peers) if (pid !== id) conn.send(JSON.stringify({ t: 'look', f: pid, name: p.name, slot: p.slot }));
@@ -171,6 +174,14 @@ function puppetOf(p) {
 function netMessage(m) {
   const from = m.f;
   if (m.t === 'welcome') {
+    if (m.v != null && String(m.v) !== GAME_V) {
+      // (a different version from the host's: the islands won't match. Both of you need the newest one)
+      setNetStatus(`You and the host have different versions of the game, so your islands won't match. Both of you: refresh the page (the host too), then join again.`, true);
+      banner('REFRESH THE PAGE!', 'bad');
+      try { NET.ws.sendAll(JSON.stringify({ t: 'oldver', v: GAME_V })); } catch (e) {}
+      setTimeout(() => { try { NET.ws.peer.destroy(); } catch (e) {} }, 400);   // (and out of the room)
+      return;
+    }
     ME.id = m.id; NET.slot = m.slot; NET.ready = true; NET.lookSent = '';
     if (playerRig) { playerRig.mesh.material.color.copy(col(myColor())); respawn(); }   // (not loaded yet: it'll be this colour when it is)
     if ($('youFace')) $('youFace').innerHTML = faceHTML(myColor());
@@ -180,6 +191,7 @@ function netMessage(m) {
   }
   if (m.t === 'full') { setNetStatus(`Room ${ROOM} is full (${MAX_PLAYERS} players).`, true); return; }
   if (!from || from === ME.id) return;
+  if (m.t === 'oldver') { banner('A FRIEND HAS A DIFFERENT VERSION: EVERYONE REFRESH!', 'bad'); return; }
   if (m.t === 'round') { if (!isHost()) setPhase(m.n, m.ph, m.k, m.s, m.el, m.x); return; }
   if (m.t === 'board') { for (const [id, sc] of m.b) { if (id === ME.id) ME.score = sc; else if (NET.peers.has(id)) NET.peers.get(id).score = sc; } return; }
   if (m.t === 'left') {
