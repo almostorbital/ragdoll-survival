@@ -419,6 +419,16 @@ function outOfCliffs(p, rad) {
   }
   return moved;
 }
+// is (x, z) up against a plateau's cliff (within pad of its wall, inside or out)? Nothing's put there: it'd be
+// half in the rock
+function byCliff(x, z, pad) {
+  for (const M of MESAS) {
+    const dx = x - M.x, dz = z - M.z, r = Math.hypot(dx, dz);
+    if (r > M.r * 1.35 + pad + 1) continue;
+    if (Math.abs(r - mesaEdge(M, Math.atan2(dz, dx))) < pad + 0.4) return true;
+  }
+  return false;
+}
 function terrainHFull(x, z, noMesas) {   // (noMesas: the ground under the plateaus, which are separate rocks sitting on it)
   // flat by the edge, and where you start
   const e = -islandD(x, z), beach = beachDrop(e);

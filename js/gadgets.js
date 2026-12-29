@@ -139,7 +139,7 @@ function joinGroup(pr, G, mine) {
   pr.held = false; pr.heldBy = null; pr.netT = 0; pr.debris = 0;
   pr.group = G; G.pieces.push(pr); reshape(G);
   for (const o of G.pieces) { o.sleep = false; o.calm = 0; }
-  sfx('thing', 'tree', pr.c);
+  sfx('weld', pr.c);
   for (let i = 0; i < 6; i++) fxPart('ember', pr.c, { life: 0.3, vel: V3(rand(-1, 1), rand(0.5, 1.5), rand(-1, 1)).normalize().multiplyScalar(4), grav: 14, s0: 0.5, s1: 0.1, color: 0xfff0a0 });
   if (mine && NET.on) netSend({ t: 'nail', i: props.indexOf(pr), p: pr.pts.flatMap(q => [r3(q.x), r3(q.y), r3(q.z)]) });
 }
@@ -200,20 +200,21 @@ function matchShape(G) {
 // ---------------------------------------------------------------- setting things off
 // a button pressed (or a seat's E): every bomb and thruster joined to it, or lying close by, goes. mine: you
 // did it (tell everyone)
-function trigger(src, mine) {
+// (only: just this one, clicked on: see build.js. Not everything on the build with it)
+function trigger(src, mine, only) {
   if (!src || src.gone) return;
-  if (mine && NET.on) netSend({ t: 'trig', i: props.indexOf(src) });
+  if (mine && NET.on) netSend({ t: 'trig', i: props.indexOf(src), o: only ? 1 : undefined });
   if (src.gadget === 'button') pressButton(src);
-  const joined = joinedTo(src), set = new Set(joined);
-  for (const pr of props) if (pr.scrap && pr.scrap.gadget && !pr.gone && !set.has(pr) && pr.c.distanceTo(src.c) < 2.5 && (pr.scrap.gadget === 'bomb' || pr.scrap.gadget === 'thruster' || pr.scrap.gadget === 'fan' || pr.scrap.gadget === 'balloon')) set.add(pr);
+  const joined = only ? [src] : joinedTo(src), set = new Set(joined);
+  if (!only) for (const pr of props) if (pr.scrap && pr.scrap.gadget && !pr.gone && !set.has(pr) && pr.c.distanceTo(src.c) < 2.5 && (pr.scrap.gadget === 'bomb' || pr.scrap.gadget === 'thruster' || pr.scrap.gadget === 'fan' || pr.scrap.gadget === 'balloon')) set.add(pr);
   // (balloons: blown up, and if there's enough of them, the whole thing floats off)
   const bals = [...set].filter(pr => pr.gadget === 'balloon' && !pr.gone && !pr.inflated);
   if (bals.length) { for (const b of bals) blowUp(b); balloonsLift(bals[0]); }
   // (fans: switched on, or off)
   const fans = [...set].filter(pr => pr.scrap.gadget === 'fan' && !pr.gone);
-  if (fans.length) { const on = !fans.some(f => f.on); for (const f of fans) { f.on = on; if (f.batt == null) f.batt = FAN_BATT; } sfx('thing', 'ground', src.c); }
+  if (fans.length) { const on = !fans.some(f => f.on); for (const f of fans) { f.on = on; if (f.batt == null) f.batt = FAN_BATT; } sfx('fan', src.c, on); }
   let bombs = 0;
-  for (const pr of set) if (pr.scrap.gadget === 'bomb') lightFuse(pr, 0.25 + 0.12 * bombs++, false);
+  for (const pr of set) if (pr.scrap.gadget === 'bomb') lightFuse(pr, only ? 2.5 : 0.25 + 0.12 * bombs++, false);   // (clicked on: time to run)
   const rockets = [...set].filter(pr => pr.scrap.gadget === 'thruster' && !pr.gone);
   if (!rockets.length) return;
   // (already firing: that's them off. Otherwise: on)
@@ -309,11 +310,11 @@ function updateGadgets(dt) {
     } else if (G === 'fan') {
       if (pr.batt == null) pr.batt = FAN_BATT;
       const flying = pr.on && pr === CARRY.pr;
-      if (flying) { pr.batt -= dt; if (pr.batt <= 0) { pr.batt = 0; pr.on = false; sfx('thing', 'ground', pr.c); } }
+      if (flying) { pr.batt -= dt; if (pr.batt <= 0) { pr.batt = 0; pr.on = false; sfx('fan', pr.c, false); } }
       else if (!pr.on || pr !== CARRY.pr) pr.batt = Math.min(FAN_BATT, pr.batt + dt * 0.8);
       const bl = pr.mesh.userData.blades; if (bl) { pr.spin = (pr.spin || 0) + ((pr.on ? 28 : 0) - (pr.spin || 0)) * Math.min(1, dt * 3); bl.rotation[bl.userData.ax || 'y'] += pr.spin * dt; }
       if (!pr.on) continue;
-      if ((pr.hissT = (pr.hissT || 0) - dt) < 0) { pr.hissT = 0.5; if (hip().distanceTo(pr.c) < 20) sfx('fuse', pr.c); }
+      if ((pr.hissT = (pr.hissT || 0) - dt) < 0) { pr.hissT = 0.5; if (hip().distanceTo(pr.c) < 20) sfx('whirr', pr.c); }
       // (wind streaks out of it)
       if (Math.random() < dt * 25) { const o = V3(rand(-1, 1), rand(-1, 1), 0).multiplyScalar(0.25).applyQuaternion(pr.mesh.quaternion).addScaledVector(pr.ay, 0.15); fxPart('smoke', pr.c.clone().add(o).addScaledVector(pr.az, 0.3), { life: 0.45, s0: 0.12, s1: 0.35, vel: pr.az.clone().multiplyScalar(flying ? -10 : 12), drag: 1, spin: 0, color: 0xffffff, c1: 0xeaf6ff, fade: true }); }
       if (flying) continue;
@@ -399,7 +400,7 @@ function seatPose(goal) {
 }
 
 // (from a friend online)
-function netTrig(m) { const pr = props[m.i]; if (pr) trigger(pr, false); }
+function netTrig(m) { const pr = props[m.i]; if (pr) trigger(pr, false, !!m.o); }
 function netFuse(m) { const pr = props[m.i]; if (pr) lightFuse(pr, m.f, false); }
 function netBoom(m) { const pr = props[m.i]; if (pr) explode(pr, V3(m.x, m.y, m.z), false); }
 
@@ -449,7 +450,7 @@ function popBalloon(pr, mine) {
   if (mine && NET.on) netSend({ t: 'pop', i: props.indexOf(pr) });
   vanish(pr);
   for (let i = 0; i < 10; i++) fxPart('chunk', at, { life: 0.5, vel: V3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize().multiplyScalar(rand(3, 6)), grav: 6, s0: 0.25, s1: 0.1, color: col0 });
-  sfx('thing', 'ground', at); sfx('tick');
+  sfx('pop', at);
 }
 // how blown up a balloon looks: 0, flat and limp, folded over its knot; 1, full, up above its knot
 function balloonShape(g, k) {
@@ -464,7 +465,7 @@ function blowUp(pr) {
   pr.inflated = true; pr.blow = 0;
   if (pr.group) for (const o of pr.group.pieces) { o.sleep = false; o.calm = 0; }
   else if (!pr.nailed) wake(pr);   // (welded on: it stays put, unless there's enough of them to lift it all, see balloonsLift)
-  sfx('fuse', pr.c);
+  sfx('inflate', pr.c);
 }
 function netPop(m) { const pr = props[m.i]; if (pr) popBalloon(pr, false); }
 // welded: enough balloons on the thing, more lift than all its weight, and it floats off as one (not with

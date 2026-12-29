@@ -129,7 +129,7 @@ DISASTERS.acid = {
 // the open, it's the end of you; further off it hurts and throws you; behind something solid, it's much less.
 // It leaves its landing spot glowing and burning hot for the rest of the round.
 DISASTERS.nuke = {
-  name: 'NUKE', dur: 32, rare: 0.3,
+  name: 'NUKE', dur: 34, rare: 0.75,
   prep: '',
   make(r) {
     const [gx, gz] = spotWith(r, -6), GZ = V3(gx, terrainH(gx, gz), gz), T0 = 13, WAVE = 38, REACH = 75;
@@ -142,7 +142,12 @@ DISASTERS.nuke = {
     add(new THREE.SphereGeometry(1.1, 20, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), 0xf2c83a, -1.6);   // (its nose, down)
     add(new THREE.CylinderGeometry(0.6, 1.1, 0.9, 20), 0x6a6a72, 2.05);
     for (let i = 0; i < 4; i++) { const f = add(new THREE.BoxGeometry(0.12, 1.5, 1.3), 0x2a2a30, 2.4, 0.04); f.rotation.y = i * Math.PI / 2; f.position.x = Math.sin(i * Math.PI / 2) * 0.9; f.position.z = Math.cos(i * Math.PI / 2) * 0.9; f.rotation.y += Math.PI / 2; }
+    bomb.scale.setScalar(1.7);   // (big: you can see it coming from anywhere)
     scene.add(bomb); bomb.visible = false;
+    // (where it'll land: a big red target on the ground, pulsing faster as it comes down)
+    const target = new THREE.Group();
+    for (const [r0, r1] of [[7.4, 8], [4.4, 5], [1.4, 2]]) target.add(new THREE.Mesh(new THREE.RingGeometry(r0, r1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide })));
+    target.position.copy(GZ).add(V3(0, 0.15, 0)); scene.add(target);
     // (the mushroom cloud: a column, and a great rolling cap)
     const cloud = new THREE.Group(), hot = [];
     const stemM = toonM({ color: col(0x8a7a6a), emissive: col(0xff6a1a), emissiveIntensity: 1 });
@@ -168,7 +173,8 @@ DISASTERS.nuke = {
     return {
       update(t, dt) {
         // (the siren: a rising, falling wail)
-        if (t < T0 && (sirenT -= dt) < 0) { sirenT = 1.1; sfx('roar', hip(), 0.5); }
+        if (t < T0 && (sirenT -= dt) < 0) { sirenT = 1.8; sfx('siren'); }
+        target.visible = t < T0; if (t < T0) { const p = 0.5 + 0.5 * Math.sin(t * (4 + t * 1.2)); target.children.forEach(m => m.material.opacity = 0.35 + 0.55 * p); target.rotation.y += dt * 0.6; }
         if (t < T0) {
           // the bomb, falling: you can see it coming, and where (its shadow grows on the ground)
           const k = clamp((t - (T0 - 6)) / 6, 0, 1);
@@ -183,9 +189,9 @@ DISASTERS.nuke = {
         const tb = t - T0;
         if (!boomed) {
           boomed = true; bomb.visible = false;
-          flash.style.opacity = '1'; LIGHT.flash = 3;
-          FX.shake = Math.max(FX.shake, 1.2);
-          for (let i = 0; i < 4; i++) setTimeout(() => fxExplosion(GZ.clone().add(V3(rand(-4, 4), rand(1, 5), rand(-4, 4))), 3.2), i * 90);
+          flash.style.opacity = '1'; LIGHT.flash = 4;
+          FX.shake = Math.max(FX.shake, 2);
+          for (let i = 0; i < 8; i++) setTimeout(() => fxExplosion(GZ.clone().add(V3(rand(-4, 4), rand(1, 5), rand(-4, 4))), 3.2), i * 90);
           sfx('boom', hip(), 1.5); setTimeout(() => sfx('boom', hip(), 1.3), 250); setTimeout(() => sfx('rumble', hip(), 1), 600);
           zombieBlast(GZ, 40);
           cloud.visible = wave.visible = scorch.visible = glow.visible = true;
@@ -193,8 +199,8 @@ DISASTERS.nuke = {
           for (const pr of props) if (pr.gadget === 'balloon' && !pr.gone && pr.c.distanceTo(GZ) < 50) popBalloon(pr, false);
         }
         // the flash fading; the cloud rising, growing, cooling
-        flash.style.opacity = String(clamp(1 - tb / 1.6, 0, 1) ** 2);
-        const g = ease(0, 9, tb), H = 6 + 34 * g, cs = 4 + 13 * g;
+        flash.style.opacity = String(clamp(1 - tb / 2.6, 0, 1) ** 2);
+        const g = ease(0, 9, tb), H = 8 + 54 * g, cs = 6 + 21 * g;   // (huge: it towers over the whole island)
         stem.scale.set(0.6 + 0.6 * g, H, 0.6 + 0.6 * g); stem.position.y = H / 2;
         for (const C of capB) { const a = C.a + tb * 0.15; C.b.position.set(Math.cos(a) * cs * C.d, H + C.y * cs * 0.6 + Math.sin(tb * 0.8 + C.a * 3) * 0.6, Math.sin(a) * cs * C.d); C.b.scale.setScalar(cs * C.s * (1 + 0.06 * Math.sin(tb * 1.3 + C.a * 5))); }
         for (const m of hot) m.emissiveIntensity = Math.max(0.1, 1 - tb / 8);
@@ -233,7 +239,7 @@ DISASTERS.nuke = {
         if (ME.alive && (burnT -= dt) < 0 && Math.hypot(hip().x - GZ.x, hip().z - GZ.z) < 6) { burnT = 0.25; hurt(4, 'the nuke'); }
         if (Math.random() < dt * 3) fxPart('ember', GZ.clone().add(V3(rand(-3, 3), 0.3, rand(-3, 3))), { life: 1.2, vel: V3(0, rand(1, 2), 0), grav: -1, s0: 0.3, s1: 0.1, color: 0xb8ff6a });
       },
-      end() { for (const o of [bomb, cloud, wave, scorch, glow]) scene.remove(o); flash.remove(); },
+      end() { scene.remove(target); for (const o of [bomb, cloud, wave, scorch, glow]) scene.remove(o); flash.remove(); },
     };
   },
 };

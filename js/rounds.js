@@ -46,7 +46,7 @@ function sendRound() { netSend({ t: 'round', n: ROUND.n, ph: ROUND.phase, k: ROU
 function pickDisasters(n, last) {
   const all = Object.keys(DISASTERS);
   // (a rare one, like the nuke, only comes up now and then, and not in the first couple of rounds)
-  const r = trueRandom, ok = k => !last.includes(k) && (!DISASTERS[k].rare || (n >= 3 && r() < DISASTERS[k].rare));
+  const r = trueRandom, ok = k => !last.includes(k) && (!DISASTERS[k].rare || (n >= 2 && r() < DISASTERS[k].rare));
   const one = () => { let k, tries = 0; do k = all[Math.floor(r() * all.length)]; while (!ok(k) && ++tries < 50); return k; };
   const a = one();
   if (n >= 5 && r() < 0.45) {

@@ -1,13 +1,13 @@
-// Sound: made right here, as it's needed, out of noise and simple waves (Web Audio): no sound files. Only four
-// things make a sound: hits (punches, kicks, swung rocks, and slamming into trees and boulders), combos, the
-// buttons, and the music (five songs: see below).
+// Sound: made right here, as it's needed, out of noise and simple waves (Web Audio): no sound files. Hits
+// (punches, kicks, swung things, slamming into stuff), building (welding, prying, smashing), the gadgets (fuses,
+// fans, balloons, thrusters, bombs), the disasters, the buttons, and the music (five songs: see below).
 // (Hits on trees, rocks and the ground, and the ground pound, count as hits too.)
 // The hits are built like real ones: a sharp snap of skin, a meaty smack, a low thud from the body, a little
 // grit, and a touch of echo off the island; panned left or right by where they happen, quieter far away.
 // SOUND and MUSIC can each be turned off (buttons on the title / pause screen), and that's remembered.
 'use strict';
 const SND = Object.assign({ sfx: true, music: true }, JSON.parse(localStorage.getItem('ragdollSound') || '{}'));
-let AC = null, sfxOut = null, musicOut = null, noiseBuf = null, brownBuf = null, hitBus = null, guitarIn = null;
+let AC = null, sfxOut = null, musicOut = null, noiseBuf = null, brownBuf = null, hitBus = null;
 
 // (browsers only let a page make sound once you've clicked or pressed something: so it all starts then)
 function startAudio() {
@@ -39,15 +39,6 @@ function startAudio() {
   room.buffer = ir;
   const wet = AC.createGain(); wet.gain.value = 0.14;
   grit.connect(room).connect(wet).connect(sfxOut);
-  // the music's guitar: a distortion pedal and an amp (cuts the fizz off the top)
-  guitarIn = AC.createGain();
-  const dist = AC.createWaveShaper(), dc = new Float32Array(2048);
-  for (let i = 0; i < 2048; i++) { const x = i / 1023.5 - 1; dc[i] = Math.tanh(14 * x); }
-  dist.curve = dc; dist.oversample = '4x';
-  const amp = AC.createBiquadFilter(); amp.type = 'lowpass'; amp.frequency.value = 3000; amp.Q.value = 0.9;
-  const body = AC.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = 800; body.gain.value = -5;
-  const gOut = AC.createGain(); gOut.gain.value = 0.16;
-  guitarIn.connect(dist).connect(amp).connect(body).connect(gOut).connect(musicOut);
   setInterval(musicTick, 25);
 }
 addEventListener('pointerdown', startAudio, true);
@@ -197,9 +188,62 @@ const SFX = {
   fuse(pos) { const v = nearYou(pos); hiss(0.5, 0.25 * v, 'highpass', 5000, 3500, 0, { out: hitBus }); },
   // a combo: one more, even heavier blow right on top of the hit, and a sharp crack
   combo() { impact(1.6, 0.025, 0.8, 0, Math.random() < 0.5 ? 'body' : 'crunch'); hiss(0.03, 0.4, 'highpass', 3000, 2000, 0.025, { out: hitBus, attack: 0.001 }); },
+  // ---- building (see build.js)
+  // welded on: a zap and a clank
+  weld(pos) {
+    const v = nearYou(pos), out = AC.createStereoPanner(); out.pan.value = sideOf(pos); out.connect(hitBus);
+    hiss(0.09, 0.3 * v, 'bandpass', wob(3800), 2600, 0, { out, Q: 4, attack: 0.002 });
+    tone('square', wob(1500), 700, 0.07, 0.05 * v, 0, { out, lp: 3000 });
+    for (const [f, d, g] of [[wob(560, 0.05), 0.22, 0.32], [1460, 0.12, 0.12], [2310, 0.08, 0.06]]) tone('triangle', f, f * 0.97, d, g * v, 0.05, { out });
+    tone('sine', 140, 70, 0.1, 0.35 * v, 0.05, { out });
+  },
+  // pried off: a creak, and a pop
+  pry(pos) {
+    const v = nearYou(pos), out = AC.createStereoPanner(); out.pan.value = sideOf(pos); out.connect(hitBus);
+    tone('sawtooth', wob(170), 115, 0.24, 0.12 * v, 0, { out, lp: 900, vib: 28, vibAmt: 9, attack: 0.03 });
+    hiss(0.05, 0.4 * v, 'bandpass', 1400, 900, 0.22, { out, Q: 2 });
+    tone('sine', 300, 120, 0.08, 0.3 * v, 0.22, { out });
+  },
+  // a thrown thing smashed to bits: splintering wood, or a crumpling, clanging metal one
+  smash(pos, metal) {
+    const v = nearYou(pos), out = AC.createStereoPanner(); out.pan.value = sideOf(pos); out.connect(hitBus);
+    tone('sine', 110, 40, 0.25, 0.7 * v, 0, { out });
+    hiss(0.3, 0.5 * v, 'lowpass', 2400, 200, 0, { out, brown: true });
+    if (metal) for (const [f, g] of [[wob(380), 0.25], [wob(1010), 0.12], [wob(1730), 0.08], [wob(2620), 0.05]]) tone('triangle', f, f * 0.98, rand(0.5, 0.8), g * v, 0.004, { out });
+    else for (let i = 0; i < 5; i++) hiss(rand(0.03, 0.07), rand(0.3, 0.5) * v, 'bandpass', rand(1200, 3200), rand(700, 1400), i * rand(0.02, 0.04), { out, Q: rand(2, 5), attack: 0.001 });   // (crack, crack, crunch...)
+  },
+  // ---- the gadgets (see gadgets.js)
+  // a balloon: POP
+  pop(pos) {
+    const v = nearYou(pos), out = AC.createStereoPanner(); out.pan.value = sideOf(pos); out.connect(hitBus);
+    hiss(0.04, 0.9 * v, 'highpass', 1800, 900, 0, { out, attack: 0.0005 });
+    tone('sine', 700, 180, 0.07, 0.5 * v, 0, { out });
+    hiss(0.25, 0.08 * v, 'bandpass', 2500, 1200, 0.02, { out, Q: 1 });
+  },
+  // a balloon blowing up: a rising whoosh and a rubbery squeak
+  inflate(pos) {
+    const v = nearYou(pos), out = AC.createStereoPanner(); out.pan.value = sideOf(pos); out.connect(hitBus);
+    hiss(0.55, 0.25 * v, 'bandpass', 400, 2200, 0, { out, Q: 2.5, attack: 0.08 });
+    tone('sine', wob(420), wob(980), 0.5, 0.1 * v, 0.05, { out, vib: 14, vibAmt: 25, attack: 0.05 });
+  },
+  // a fan switched on (spinning up) or off (winding down)
+  fan(pos, on) {
+    const v = nearYou(pos), out = AC.createStereoPanner(); out.pan.value = sideOf(pos); out.connect(hitBus);
+    hiss(0.006, 0.3 * v, 'highpass', 3000, 2500, 0, { out, attack: 0.0005 });
+    tone('triangle', on ? 90 : 260, on ? 260 : 70, 0.6, 0.15 * v, 0.01, { out, lp: 1200, attack: 0.05 });
+    hiss(0.6, 0.12 * v, 'bandpass', on ? 500 : 1400, on ? 1400 : 400, 0.01, { out, Q: 1.5, attack: 0.1 });
+  },
+  // a fan that's on: a steady breezy hum
+  whirr(pos) {
+    const v = nearYou(pos), out = AC.createStereoPanner(); out.pan.value = sideOf(pos); out.connect(hitBus);
+    hiss(0.55, 0.08 * v, 'bandpass', wob(1100, 0.1), 1000, 0, { out, Q: 1.2, attack: 0.15 });
+    tone('triangle', 260, 258, 0.55, 0.04 * v, 0, { out, lp: 900, attack: 0.15 });
+  },
   // ---- the disasters (see disasters.js)
   // a disaster's starting: a siren, wailing up and down twice
   alarm() { for (let i = 0; i < 2; i++) { tone('sawtooth', 520, 880, 0.45, 0.16, i * 0.9, { out: hitBus }); tone('sawtooth', 880, 520, 0.45, 0.16, i * 0.9 + 0.45, { out: hitBus }); } },
+  // the air-raid siren (the nuke): a long, loud wail rising and falling
+  siren() { for (const d of [1, 1.006]) { tone('sawtooth', 300 * d, 760 * d, 0.9, 0.12, 0, { out: hitBus, lp: 2200, attack: 0.15 }); tone('sawtooth', 760 * d, 300 * d, 0.9, 0.12, 0.9, { out: hitBus, lp: 2200 }); } },
   // the last seconds before it starts: a tick
   tick() { tone('square', 1300, 1250, 0.05, 0.12, 0, { out: hitBus }); },
   // you're out: a sad slide down
@@ -238,47 +282,51 @@ function sfx(name, ...args) {
 addEventListener('click', e => { if (e.target.closest && e.target.closest('button')) sfx('click'); }, true);
 
 // ---------------------------------------------------------------- the music
-// Five songs, all written out here as notes and drum patterns, and played live (nothing's recorded):
-//   MENU    on the title screen: slow and moody, big ringing chords
-//   BRAWL   A minor, fast: chugging guitar, pounding drums, a screaming lead
-//   STREET  E minor, funky: a bouncing bass, guitar stabs, a boom-bap beat
-//   RUMBLE  G minor, driving: a four-on-the-floor stomp
-//   BOSS    while a disaster's going on: D harmonic minor, really fast, galloping guitar, double kicks
-// The other songs take turns, a new one each round. Pause and the drums and the lead drop out till you're back.
-// Each song: bpm; roots (each bar's chord, as note numbers: 60 is middle C); gtr / gtr2 (the guitar's rhythm in
-// a bar, x a chug, X a long one; gtr2 on every fourth bar); bass (the bass's rhythm, if it's not the guitar's;
-// o: an octave up); kick / snare / fill (the drums); lead (each bar: [step, note, how many steps long]);
-// leadEvery (the lead plays every time round, or every other).
+// Five songs, all written out here as notes and played live (nothing's recorded). Sunny island music:
+//   MENU    on the title screen: slow and dreamy, a marimba rippling up and down
+//   SUNNY   C major, a calypso bounce: ukulele strums, a steel drum tune, shakers
+//   BREEZE  F major, laid back: off-beat strums, a lazy bass
+//   PICNIC  G major, quick and happy: a skipping strum, woodblocks
+//   STORM   while a disaster's going on: D minor, fast: stabbing strings, big toms, a brass tune
+// The three sunny ones take turns, a new one each round. Pause and the drums and the tune drop out till you're back.
+// Each song: bpm; chords (each bar's: [root note, 'M' major / 'm' minor]; 60 is middle C); strum (the ukulele in a
+// bar: x a strum, a down-up 'u'); bass ('r' the root, 'f' the fifth, 'o' the octave); kick / rim / shake (the
+// drums); tune (each bar: [step, note, how many steps long]); tuneEvery (every time round, or every other);
+// inst: what plays the tune ('steel', 'marimba' or 'brass').
 const SONGS = {
-  menu: { bpm: 108, roots: [45, 41, 48, 43], gtr: 'X.......X.....x.', bass: 'x.x.x.x.x.x.x.x.', kick: 'x.......x.x.....', snare: '....x.......x...',
-    lead: [[[0, 76, 6], [6, 74, 2], [8, 72, 8]], [[0, 69, 6], [6, 72, 2], [8, 77, 8]], [[0, 79, 6], [6, 77, 2], [8, 76, 8]], [[0, 74, 8], [8, 71, 8]]], leadEvery: 2 },
-  brawl: { bpm: 150, roots: [45, 41, 43, 40, 45, 41, 38, 40], gtr: 'x.xxx.xxx.xxx.x.', gtr2: 'X..X..X.x.xxX...',
-    kick: 'x..x..x.x.xx..x.', snare: '....x.......x...', fill: '....x.......xxxx', leadEvery: 2,
-    lead: [[[0, 69, 3], [3, 72, 3], [6, 76, 2], [8, 74, 2], [10, 72, 2], [12, 71, 2], [14, 72, 2]], [[0, 72, 3], [3, 69, 3], [6, 77, 4], [10, 76, 2], [12, 72, 4]],
-      [[0, 74, 3], [3, 71, 3], [6, 67, 2], [8, 71, 2], [10, 74, 2], [12, 79, 4]], [[0, 80, 6], [6, 76, 2], [8, 74, 2], [10, 71, 2], [12, 68, 4]],
-      [[0, 81, 4], [4, 79, 2], [6, 76, 2], [8, 81, 2], [10, 84, 6]], [[0, 81, 3], [3, 77, 3], [6, 72, 2], [8, 77, 4], [12, 81, 4]],
-      [[0, 74, 2], [2, 77, 2], [4, 81, 2], [6, 86, 6], [12, 84, 2], [14, 81, 2]], [[0, 83, 4], [4, 80, 4], [8, 76, 8]]] },
-  street: { bpm: 126, roots: [40, 40, 43, 45, 40, 40, 47, 45], gtr: '..x...x...x..x.x', gtr2: '..x...x...X.....', bass: 'x..o.xx.x..o.x.o',
-    kick: 'x.....x...x.....', snare: '....x.......x..x', fill: '....x.......x.xx', leadEvery: 1,
-    lead: [[[0, 76, 2], [2, 79, 2], [4, 76, 1], [6, 74, 2], [8, 71, 4], [12, 74, 2], [14, 76, 2]], [[0, 79, 3], [3, 81, 3], [6, 79, 2], [8, 76, 6], [14, 74, 2]],
-      [[0, 71, 2], [2, 74, 2], [4, 76, 2], [6, 79, 4], [10, 81, 2], [12, 83, 4]], [[0, 81, 4], [4, 79, 2], [6, 76, 2], [8, 74, 4], [12, 76, 4]]] },
-  rumble: { bpm: 140, roots: [43, 43, 46, 48, 43, 43, 39, 38], gtr: 'xxx.xxx.xx.xxx.x', gtr2: 'X...X...X.x.x.x.',
-    kick: 'x...x...x...x.x.', snare: '....x.......x...', fill: '....x...x.x.xxxx', leadEvery: 2,
-    lead: [[[0, 79, 4], [4, 77, 2], [6, 74, 2], [8, 75, 4], [12, 74, 4]], [[0, 70, 2], [2, 72, 2], [4, 74, 4], [8, 77, 2], [10, 75, 2], [12, 74, 4]],
-      [[0, 79, 2], [2, 82, 2], [4, 81, 4], [8, 79, 2], [10, 77, 2], [12, 75, 4]], [[0, 74, 6], [6, 72, 2], [8, 70, 4], [12, 66, 4]]] },
-  boss: { bpm: 172, roots: [38, 38, 46, 45, 38, 41, 43, 45], gtr: 'x.xxx.xxx.xxx.xx', gtr2: 'X.....X.....X.X.',
-    kick: 'x.x.x.x.x.x.x.x.', snare: '....x.......x...', fill: '....x...xxxxxxxx', leadEvery: 1,
-    lead: [[[0, 74, 2], [2, 77, 2], [4, 81, 2], [6, 86, 6], [12, 85, 4]], [[0, 82, 4], [4, 81, 2], [6, 79, 2], [8, 77, 4], [12, 76, 4]],
-      [[0, 74, 2], [2, 76, 2], [4, 77, 2], [6, 79, 2], [8, 81, 2], [10, 82, 2], [12, 85, 4]], [[0, 86, 8], [8, 81, 8]]] },
+  menu: { bpm: 92, chords: [[48, 'M'], [45, 'm'], [41, 'M'], [43, 'M']], arp: true, bass: 'r.......f.......', kick: '................', rim: '................', shake: '..x...x...x...x.', inst: 'steel', tuneEvery: 2,
+    tune: [[[0, 76, 6], [6, 74, 2], [8, 72, 8]], [[0, 72, 6], [6, 76, 2], [8, 81, 8]], [[0, 81, 6], [6, 79, 2], [8, 77, 8]], [[0, 74, 8], [8, 79, 8]]] },
+  sunny: { bpm: 112, chords: [[48, 'M'], [41, 'M'], [43, 'M'], [48, 'M'], [45, 'm'], [41, 'M'], [43, 'M'], [43, 'M']], strum: 'x..x..x.x.u.x.u.', bass: 'r..f..r.r..f..o.',
+    kick: 'x.......x.......', rim: '....x.......x...', shake: 'x.xxx.xxx.xxx.xx', inst: 'steel', tuneEvery: 1,
+    tune: [[[0, 72, 2], [2, 76, 2], [4, 79, 4], [8, 76, 2], [10, 79, 2], [12, 81, 4]], [[0, 81, 2], [2, 79, 2], [4, 77, 2], [6, 76, 2], [8, 77, 4], [12, 72, 4]],
+      [[0, 74, 2], [2, 76, 2], [4, 79, 2], [6, 83, 2], [8, 81, 4], [12, 79, 4]], [[0, 76, 4], [4, 74, 2], [6, 72, 2], [8, 72, 8]],
+      [[0, 76, 2], [2, 72, 2], [4, 69, 4], [8, 72, 2], [10, 76, 2], [12, 81, 4]], [[0, 79, 2], [2, 77, 2], [4, 76, 2], [6, 74, 2], [8, 72, 4], [12, 69, 4]],
+      [[0, 71, 2], [2, 74, 2], [4, 79, 4], [8, 77, 2], [10, 74, 2], [12, 71, 4]], [[0, 74, 8], [8, 79, 8]]] },
+  breeze: { bpm: 100, chords: [[41, 'M'], [46, 'M'], [48, 'M'], [41, 'M'], [50, 'm'], [46, 'M'], [48, 'M'], [48, 'M']], strum: '..x...x...x...x.', bass: 'r.....f.r...o...',
+    kick: 'x.......x.......', rim: '....x.......x...', shake: '..x...x...x...x.', inst: 'marimba', tuneEvery: 2,
+    tune: [[[0, 69, 3], [3, 72, 3], [6, 77, 2], [8, 76, 2], [10, 74, 2], [12, 72, 4]], [[0, 74, 4], [4, 72, 2], [6, 70, 2], [8, 69, 4], [12, 67, 4]],
+      [[0, 67, 2], [2, 69, 2], [4, 72, 4], [8, 76, 4], [12, 74, 4]], [[0, 72, 6], [6, 69, 2], [8, 65, 8]],
+      [[0, 69, 2], [2, 72, 2], [4, 74, 4], [8, 77, 4], [12, 74, 4]], [[0, 77, 3], [3, 74, 3], [6, 70, 2], [8, 72, 4], [12, 74, 4]],
+      [[0, 76, 2], [2, 74, 2], [4, 72, 2], [6, 70, 2], [8, 67, 4], [12, 72, 4]], [[0, 72, 8], [8, 76, 8]]] },
+  picnic: { bpm: 124, chords: [[43, 'M'], [48, 'M'], [50, 'M'], [43, 'M'], [40, 'm'], [48, 'M'], [50, 'M'], [50, 'M']], strum: 'x.u.x.u.x.u.x.u.', bass: 'r...f...r...f.o.',
+    kick: 'x...x...x...x...', rim: '....x.......x..x', shake: 'xxxxxxxxxxxxxxxx', block: '..x.....x.x.....', inst: 'steel', tuneEvery: 1,
+    tune: [[[0, 79, 2], [2, 78, 1], [3, 79, 1], [4, 74, 4], [8, 71, 2], [10, 74, 2], [12, 79, 4]], [[0, 76, 2], [2, 79, 2], [4, 76, 2], [6, 72, 2], [8, 76, 4], [12, 74, 4]],
+      [[0, 74, 2], [2, 78, 2], [4, 81, 4], [8, 78, 2], [10, 74, 2], [12, 69, 4]], [[0, 71, 4], [4, 74, 4], [8, 79, 8]],
+      [[0, 76, 2], [2, 74, 2], [4, 71, 4], [8, 67, 2], [10, 71, 2], [12, 76, 4]], [[0, 72, 3], [3, 76, 3], [6, 79, 2], [8, 76, 4], [12, 72, 4]],
+      [[0, 74, 2], [2, 76, 2], [4, 78, 2], [6, 81, 2], [8, 78, 4], [12, 74, 4]], [[0, 78, 8], [8, 74, 8]]] },
+  storm: { bpm: 138, chords: [[50, 'm'], [50, 'm'], [46, 'M'], [45, 'M'], [50, 'm'], [41, 'M'], [43, 'm'], [45, 'M']], strings: true, bass: 'r.r.r.r.r.r.f.f.',
+    kick: 'x..x..x...x.x...', rim: '....x.......x...', fill: '....x.......xxxx', shake: 'x.x.x.x.x.x.x.x.', toms: true, inst: 'brass', tuneEvery: 1,
+    tune: [[[0, 74, 4], [4, 77, 4], [8, 81, 6], [14, 79, 2]], [[0, 77, 4], [4, 76, 4], [8, 74, 8]], [[0, 70, 4], [4, 74, 4], [8, 77, 4], [12, 74, 4]], [[0, 73, 4], [4, 76, 4], [8, 81, 8]],
+      [[0, 81, 2], [2, 79, 2], [4, 77, 2], [6, 76, 2], [8, 74, 4], [12, 77, 4]], [[0, 72, 4], [4, 77, 4], [8, 81, 4], [12, 84, 4]], [[0, 82, 4], [4, 81, 2], [6, 79, 2], [8, 77, 4], [12, 74, 4]], [[0, 73, 8], [8, 76, 4], [12, 73, 4]]] },
 };
-const FIGHT_SONGS = ['brawl', 'street', 'rumble'];
+const ISLAND_SONGS = ['sunny', 'breeze', 'picnic'];
 const midi = n => 440 * Math.pow(2, (n - 69) / 12);
 const MUS = { song: 'menu', step: 0, next: 0 };
 // which song should be on right now
 function wantSong() {
   if (typeof started === 'undefined' || !started) return 'menu';
-  if (ROUND.phase === 'disaster') return 'boss';   // (a disaster: the fast, frantic one. See disasters.js)
-  return FIGHT_SONGS[ROUND.n % FIGHT_SONGS.length];
+  if (ROUND.phase === 'disaster') return 'storm';   // (a disaster: the fast, stormy one. See disasters.js)
+  return ISLAND_SONGS[ROUND.n % ISLAND_SONGS.length];
 }
 function musicTick() {
   if (!AC || AC.state !== 'running') return;
@@ -292,41 +340,58 @@ function musicTick() {
     MUS.step++; MUS.next += 60 / T.bpm / 4;
   }
 }
-// one power chord on the guitar (root, fifth, octave; two strings a hair out of tune for thickness)
-function chug(root, len, at) {
-  for (const n of [root, root + 7, root + 12]) for (const d of [0.997, 1.003])
-    tone('sawtooth', midi(n) * d, midi(n) * d, len, 0.12, at, { out: guitarIn, attack: 0.003, hold: len * 0.6 });
+// the chord's notes, up in the ukulele's range
+function chordNotes(root, q) {
+  const out = [];
+  for (const iv of [0, q === 'm' ? 3 : 4, 7, 12]) { let n = root + iv; while (n < 60) n += 12; while (n > 72) n -= 12; out.push(n); }
+  return out.sort((a, b) => a - b);
 }
-// one sixteenth of a song (full: drums and the lead too)
+// the instruments
+const _mo = () => ({ out: musicOut });
+function uke(notes, at, up, v = 1) {   // (a strum: the strings one after another, down or up)
+  const ns = up ? [...notes].reverse() : notes;
+  ns.forEach((n, k) => { tone('triangle', midi(n), midi(n), 0.32, 0.07 * v, at + k * 0.012, { ..._mo(), lp: 2600, attack: 0.002 }); tone('sine', midi(n) * 2, midi(n) * 2, 0.08, 0.02 * v, at + k * 0.012, _mo()); });
+}
+function marimba(n, at, len, v = 1) {
+  tone('sine', midi(n), midi(n), Math.min(0.6, len + 0.25), 0.22 * v, at, { ..._mo(), attack: 0.002 });
+  tone('sine', midi(n) * 4, midi(n) * 4, 0.05, 0.05 * v, at, { ..._mo(), attack: 0.001 });   // (the mallet's knock)
+}
+function steel(n, at, len, v = 1) {   // (a steel drum: a bright, ringing ping with a wobbly overtone)
+  const d = Math.min(0.9, len + 0.3), f = midi(n);
+  tone('sine', f, f, d, 0.16 * v, at, { ..._mo(), attack: 0.003 });
+  tone('sine', f * 2.005, f * 2.005, d * 0.6, 0.07 * v, at, { ..._mo(), attack: 0.003 });
+  tone('triangle', f * 3.01, f * 3.01, 0.12, 0.03 * v, at, { ..._mo(), attack: 0.002 });
+}
+function brass(n, at, len) {
+  const d = len * 0.95, f = midi(n);
+  tone('sawtooth', f, f, d, 0.07, at, { ..._mo(), lp: 1800, attack: 0.03, hold: d * 0.7, vib: 5, vibAmt: 3 });
+  tone('sawtooth', f * 1.005, f * 1.005, d, 0.05, at, { ..._mo(), lp: 1400, attack: 0.04, hold: d * 0.7 });
+}
+// one sixteenth of a song (full: drums and the tune too)
 function playStep(T, s, at, full) {
-  const o = { out: musicOut }, STEP = 60 / T.bpm / 4, nb = T.roots.length;
-  const bar = Math.floor(s / 16) % nb, i = s % 16, root = T.roots[bar], fourth = bar % 4 === 3;
-  // guitar
-  const g = (fourth && T.gtr2 || T.gtr)[i];
-  if (g !== '.') chug(root + 12, g === 'X' ? STEP * (T === SONGS.menu ? 7 : 2.6) : STEP * 0.8, at);
-  // bass
-  const b = T.bass ? T.bass[i] : g;
-  if (b !== '.') {
-    const n = root - 12 + (b === 'o' ? 12 : 0), len = b === 'X' ? STEP * 2.6 : STEP * 0.85;
-    tone('sawtooth', midi(n), midi(n), len * 1.1, 0.35, at, { ...o, lp: T === SONGS.street ? 900 : 500, attack: 0.004, hold: len * 0.7 });
-  }
-  // hi-hats
-  if (i % 2 === 0 || T.bpm < 130) hiss(0.03, i % 4 === 2 ? 0.1 : 0.05, 'highpass', 8000, 8000, at, { ...o, attack: 0.001 });
+  const o = _mo(), STEP = 60 / T.bpm / 4, nb = T.chords.length;
+  const bar = Math.floor(s / 16) % nb, i = s % 16, [root, q] = T.chords[bar], fourth = bar % 4 === 3, notes = chordNotes(root, q);
+  // the chords: strummed, rippled up and down on a marimba, or stabbed out on strings
+  if (T.strum && T.strum[i] !== '.') uke(notes, at, T.strum[i] === 'u', T.strum[i] === 'u' ? 0.7 : 1);
+  if (T.arp && i % 2 === 0) { const k = i / 2 % 6, idx = k < 4 ? k : 6 - k; marimba(notes[idx] + 12, at, STEP * 2, 0.7); }
+  if (T.strings) { const n = notes[[0, 0, 2, 0, 1, 0, 2, 3][i % 8]] - 12; tone('sawtooth', midi(n), midi(n), STEP * 0.7, 0.05, at, { ...o, lp: 1500, attack: 0.004 }); tone('sawtooth', midi(n + 12) * 1.003, midi(n + 12) * 1.003, STEP * 0.6, 0.025, at, { ...o, lp: 2000, attack: 0.004 }); }
+  // the bass: round and soft
+  const b = T.bass[i];
+  if (b !== '.') { const n = root - 12 + (b === 'f' ? 7 : b === 'o' ? 12 : 0); tone('triangle', midi(n), midi(n), STEP * 1.8, 0.3, at, { ...o, lp: 700, attack: 0.004, hold: STEP }); }
+  // shakers
+  if (T.shake[i] === 'x') hiss(0.04, i % 4 === 2 ? 0.07 : 0.035, 'highpass', 7000, 6500, at, { ...o, attack: 0.004 });
   if (!full) return;
-  // drums: a punchy kick, a cracking snare (a fill at the end of every fourth bar), a crash at the top
-  if (T.kick[i] === 'x') { tone('sine', 140, 45, 0.2, 0.9, at, o); hiss(0.012, 0.25, 'lowpass', 4000, 2500, at, { ...o, attack: 0.001 }); }
-  if ((fourth && T.fill || T.snare)[i] === 'x') {
-    const v = T.snare[i] === 'x' ? 1 : 0.6;
-    hiss(0.18, 0.4 * v, 'highpass', 1800, 1300, at, { ...o, attack: 0.001 });
-    hiss(0.08, 0.3 * v, 'bandpass', 900, 700, at, { ...o, attack: 0.001 });
-    tone('triangle', 200, 165, 0.08, 0.35 * v, at, o);
+  // drums: a soft kick, a rim click (or a snare and toms, in the storm), woodblocks
+  if (T.kick[i] === 'x') { tone('sine', T.toms ? 120 : 105, 48, T.toms ? 0.3 : 0.16, T.toms ? 0.8 : 0.55, at, o); }
+  if ((fourth && T.fill || T.rim)[i] === 'x') {
+    if (T.toms) { hiss(0.14, 0.3, 'highpass', 1800, 1300, at, { ...o, attack: 0.001 }); tone('triangle', 190, 160, 0.08, 0.3, at, o); if (fourth && i >= 12) tone('sine', 220 - (i - 12) * 30, 90, 0.2, 0.5, at, o); }
+    else { hiss(0.03, 0.22, 'bandpass', 1900, 1700, at, { ...o, Q: 4, attack: 0.001 }); tone('triangle', 820, 780, 0.025, 0.12, at, o); }
   }
-  if (s % (nb * 16) === 0) hiss(1.6, 0.18, 'highpass', 5000, 4000, at, { ...o, attack: 0.002 });
-  // the lead
-  if (Math.floor(s / (nb * 16)) % T.leadEvery === T.leadEvery - 1) for (const [st, n, len] of T.lead[bar % T.lead.length]) if (st === i) {
-    const d = STEP * len * 0.95;
-    tone('sawtooth', midi(n), midi(n), d, 0.06, at, { ...o, lp: 2600, attack: 0.01, hold: d * 0.7, vib: 6, vibAmt: 4 });
-    tone('square', midi(n) * 1.004, midi(n) * 1.004, d, 0.035, at, { ...o, lp: 2000, attack: 0.01, hold: d * 0.7 });
+  if (T.block && T.block[i] === 'x') tone('sine', 1250, 1180, 0.05, 0.16, at, { ...o, attack: 0.001 });
+  if (T.toms && s % (nb * 16) === 0) hiss(1.4, 0.14, 'highpass', 5000, 4000, at, { ...o, attack: 0.002 });   // (a crash at the top)
+  // the tune
+  if (Math.floor(s / (nb * 16)) % T.tuneEvery === T.tuneEvery - 1) for (const [st, n, len] of T.tune[bar % T.tune.length]) if (st === i) {
+    if (T.inst === 'brass') brass(n, at, STEP * len); else if (T.inst === 'marimba') marimba(n, at, STEP * len); else steel(n, at, STEP * len);
   }
 }
 

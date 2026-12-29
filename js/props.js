@@ -168,6 +168,42 @@ function stepProps() {
     else pointIntoProp(B.pts[0], B.prev[0], B.r, B.mass, A, 0.3, 0.9, false);
   }
   stepGroups();
+  hardKnocks();
+}
+
+// Thrown about: a piece that hits something hard takes a knock (only a real smash counts, much harder than
+// dropping it or knocking it over), and after enough of them it breaks apart. Rocks don't break
+const KNOCK_MIN = 12;  // (m/s of a sudden stop: below this, nothing)
+const _kv = V3();
+function hardKnocks() {
+  for (const pr of props) {
+    if (!pr.scrap || pr.sleep || pr.gone || pr.nailed || pr.group || pr.held || pr.netT > 0 || pr.scrap.fixed) { pr.kv = null; continue; }
+    _kv.set(0, 0, 0);
+    for (let i = 0; i < 8; i++) _kv.add(pr.pts[i]).sub(pr.prev[i]);
+    _kv.multiplyScalar(1 / (8 * H));
+    if (pr.kv) {
+      const dv = pr.kv.distanceTo(_kv);
+      if (dv > KNOCK_MIN) {
+        const dmg = Math.min(70, (dv - KNOCK_MIN) * 6);   // (one smash never does too much: it takes a few)
+        pr.hp = (pr.hp == null ? pieceHP(pr) : pr.hp) - dmg;
+        pr.glow = Math.min(1, (pr.glow || 0) + 0.3 + dmg / 60);
+        const m = ownMat(pr); if (m && !(pr.fire > 0)) m.color.copy(pr.baseCol).lerp(DENT, 0.65 * clamp(1 - pr.hp / pieceHP(pr), 0, 1));   // (more battered)
+        for (let k = 0; k < 3; k++) fxPart('chunk', pr.c, { life: 0.5, vel: V3(rand(-1, 1), rand(1, 2), rand(-1, 1)).multiplyScalar(3), grav: 14, s0: 0.4, s1: 0.15, color: pr.scrap.color });
+        if (pr.hp <= 0) { smashProp(pr, true); continue; }
+      }
+      pr.kv.copy(_kv);
+    } else pr.kv = _kv.clone();
+  }
+}
+// broken apart: in bits all over, and gone. mine: tell everyone
+function smashProp(pr, mine) {
+  if (pr.gadget === 'bomb') { lightFuse(pr, 0.05, true); return; }   // (a bomb smashed: it goes off)
+  if (pr.gadget === 'balloon') { popBalloon(pr, mine); return; }
+  const c = pr.c.clone(), n = 10 + Math.min(14, Math.round(pr.mass * 3));
+  for (let k = 0; k < n; k++) fxPart('chunk', c.clone().add(V3(rand(-1, 1), rand(-0.3, 0.3), rand(-1, 1)).multiplyScalar(Math.min(1, pr.rad * 0.5))), { life: rand(0.6, 1.1), vel: V3(rand(-1, 1), rand(0.6, 2), rand(-1, 1)).multiplyScalar(4), grav: 16, s0: rand(0.4, 0.8), s1: 0.2, color: pr.scrap.color });
+  sfx('smash', c, !!pr.scrap.metal);
+  burnAway(pr);
+  if (mine && NET.on) netSend({ t: 'smash', i: props.indexOf(pr) });
 }
 
 function ballBall(A, B) {
@@ -254,6 +290,7 @@ function buildProps() {
       if (!onIsland(x, z, -1.5 - size) || Math.hypot(x, z - 5) < 3) continue;   // (on the island, not where you start)
       if (solids.some(s => !s.noGrab && Math.hypot(s.c.x - x, s.c.z - z) < s.rad + size)) continue;
       if (placed.some(([px, pz, ps]) => Math.hypot(px - x, pz - z) < ps + size + 0.4)) continue;
+      if (byCliff(x, z, size + 0.2)) continue;   // (not half in a cliff)
       const name = size < 0.3 ? 'little rock' : size < 0.55 ? 'rock' : size < 0.85 ? 'big rock' : 'huge rock';
       addRock(x, z, size, name);
       placed.push([x, z, size]); k++;

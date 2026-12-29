@@ -38,6 +38,7 @@ const SCRAP_KINDS = [
   { name: 'fan', w: 0.72, h: 0.9, d: 0.5, mass: 1.2, color: 0x3aa0d8, n: 5, metal: true, gadget: 'fan', hp: 200 },   // (a desk fan: blows out of its front, its az. See gadgets.js)
   { name: 'balloon', w: 0.45, h: 0.4, d: 0.45, mass: 0.15, color: 0xe84a6a, n: 10, gadget: 'balloon', hp: 1 },   // (starts flat; blown up, it lifts: see gadgets.js)
   { name: 'button', model: 'button', w: 0.61, h: 0.36, d: 0.61, mass: 0.6, color: 0xe03030, n: 4, metal: true, gadget: 'button', hp: 200 },
+  ...JUNK_KINDS,   // (barrels, tyres, doors, a bathtub...: see junk.js)
 ];
 const BURN_T = 14, TREE_BURN_T = 16;
 
@@ -85,6 +86,29 @@ function placeBase() {
     return;
   }
 }
+// a few concrete pillars sticking straight out of the side of each cliff, at different heights: something to
+// start building off (weld to them, like the base's pillars: they never come loose)
+function cliffPillars() {
+  const K = SCRAP_KINDS.find(K => K.name === 'pillar'), mat = baseMaterial(K);
+  for (const M of MESAS) {
+    const a0 = rand(0, 6.28), n = 3;
+    for (let i = 0; i < n; i++) {
+      const a = a0 + i / n * Math.PI * 2 + rand(-0.4, 0.4), edge = mesaEdge(M, a);
+      const dir = V3(Math.cos(a), 0, Math.sin(a));
+      const gx = M.x + dir.x * (edge + 2.5), gz = M.z + dir.z * (edge + 2.5);
+      if (islandD(gx, gz) > -1) continue;   // (the cliff's right by the sea here: not this side)
+      const ground = terrainH(gx, gz), top = M.top != null ? M.top : terrainH(M.x, M.z);
+      const y = ground + 1.6 + (top - 1.2 - ground - 1.6) * (i + rand(0.1, 0.9)) / n;   // (one low, one middling, one high)
+      const out = edge + 0.3 + K.h / 2 - 1.3;   // (1.3 m of it buried in the rock)
+      const c = V3(M.x + dir.x * out, y, M.z + dir.z * out);
+      const pr = addCrate(c.x, 0, c.z, K.w, K.h, K.d, K.color, K.mass, K.name);
+      pr.mesh.material = mat; pr.scrap = K; pr.fric = 0.9; pr.bounce = 0.05;
+      placeBox(pr, c, new THREE.Quaternion().setFromUnitVectors(V3(0, 1, 0), dir));
+      pr.nailed = true; pr.grounded = true; pr.links = new Set(); pr.hp = K.hp;
+      pr.homePts = pr.pts.map(v => v.clone()); pr.home = pr.c.clone(); pr.sleep = true;
+    }
+  }
+}
 // concrete, a bit speckled, with a darker edge
 function baseMaterial(K) {
   const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -111,7 +135,7 @@ function hideSpot() {
   }
   if (MESAS.length) {
     const M = MESAS[Math.floor(Math.random() * MESAS.length)], a = rand(0, 6.28), R = mesaEdge(M, a) + 0.8;
-    const x = M.x + Math.cos(a) * R, z = M.z + Math.sin(a) * R;
+    const x = M.x + Math.cos(a) * (R + 0.6), z = M.z + Math.sin(a) * (R + 0.6);   // (tucked in at the foot of the cliff, not in it)
     return islandD(x, z) < -1.5 ? [x, z] : null;
   }
   return null;
@@ -126,15 +150,16 @@ function buildScrap() {
   const q = new THREE.Quaternion(), e = new THREE.Euler();
   for (const T of TREES) T.leafColor = T.mats[1].color.clone();   // (for when they grow back after a fire)
   for (const K of SCRAP_KINDS) {
-    const mat = K.gadget ? null : K.fixed ? baseMaterial(K) : scrapMaterial(K);
+    const mat = K.gadget || K.look ? null : K.fixed ? baseMaterial(K) : scrapMaterial(K);
     for (let k = 0, tries = 0, N = K.n ? Math.max(1, Math.round(K.n * 0.65)) : 0; k < N && tries < 600; tries++) {   // (fewer: the island's smaller)
       // (the mischief: mostly hidden away. Bases: on flat open ground, well apart)
       const p = K.gadget && Math.random() < 0.75 ? hideSpot() : islandSpot(K.fixed ? -5 : -2); if (!p) continue; const [x, z] = p;
       if (K.fixed && (MESAS.some(M => Math.hypot(M.x - x, M.z - z) < M.r * 1.35 + 4) || props.some(o => o.scrap && o.scrap.fixed && o.c.distanceTo(V3(x, o.c.y, z)) < 9))) continue;
       if (Math.hypot(x, z - 5) < (K.fixed ? 6 : 2.5) || (K.gadget ? solids.some(s => !s.noGrab && obbContact(s, V3(x, terrainH(x, z) + 0.3, z), 0.45) > 0) : solids.some(s => !s.noGrab && Math.hypot(s.c.x - x, s.c.z - z) < s.rad + 1.2 + (K.fixed ? 2.5 : 0)))) continue;
+      if (byCliff(x, z, Math.hypot(K.w, K.d) / 2 + 0.2)) continue;   // (not half in a cliff)
       const pr = addCrate(x, 0, z, K.w, K.h, K.d, K.color, K.mass, K.name);
       if (mat) pr.mesh.material = mat;
-      else { scene.remove(pr.mesh); pr.mesh = gadgetMesh(K); pr.gadget = K.gadget; }
+      else { scene.remove(pr.mesh); pr.mesh = K.look ? junkMesh(K) : gadgetMesh(K); pr.gadget = K.gadget; if (K.look) scene.add(pr.mesh); }
       pr.scrap = K; pr.fric = 0.75; pr.bounce = 0.05;
       e.set(0, rand(0, Math.PI * 2), 0); q.setFromEuler(e);
       placeBox(pr, V3(x, terrainH(x, z) + K.h / 2 + (K.fixed ? -0.08 : 0.02), z), q);
@@ -144,7 +169,7 @@ function buildScrap() {
       k++;
     }
   }
-  placeBase();
+  placeBase(); cliffPillars();
 }
 
 // ---------------------------------------------------------------- the props' own models (models/props.glb)
@@ -319,7 +344,7 @@ function nail(pr, mine, force) {
   pr.links = T.pieces;
   for (const o of T.pieces) (o.links || (o.links = new Set())).add(pr);
   for (let i = 0; i < 8; i++) pr.prev[i].copy(pr.pts[i]);
-  sfx('thing', 'tree', pr.c); setTimeout(() => sfx('thing', 'tree', pr.c), 110);
+  sfx('weld', pr.c);
   balloonsLift(pr);   // (enough balloons on it, and the whole thing floats off: see gadgets.js)
   for (let i = 0; i < 6; i++) fxPart('ember', pr.c, { life: 0.3, vel: V3(rand(-1, 1), rand(0.5, 1.5), rand(-1, 1)).normalize().multiplyScalar(4), grav: 14, s0: 0.5, s1: 0.1, color: 0xfff0a0 });   // (sparks)
   if (mine && NET.on) netSend({ t: 'nail', i: props.indexOf(pr), p: pr.pts.flatMap(q => [r3(q.x), r3(q.y), r3(q.z)]) });
@@ -484,7 +509,21 @@ function updateBuild(dt) {
   if (!holding() && ((BUILD.pryT -= dt) < 0 || hit('build'))) {
     BUILD.pryT = 0.15; BUILD.pry = null;
     const a = aimAt(null, 4), it = a && a[2];
-    if (it && !(it.scrap && it.scrap.fixed) && (it.nailed || it.group || it.gadget === 'seat' || it.gadget === 'button' || (it.gadget === 'fan' && it.sleep)) && it.c.distanceTo(chest) < 3.2) BUILD.pry = it;
+    if (it && !(it.scrap && it.scrap.fixed) && (it.nailed || it.group || it.gadget === 'seat' || it.gadget === 'button' || (it.gadget === 'fan' && it.sleep && !it.nailed)) && it.c.distanceTo(chest) < 3.2) BUILD.pry = it;
+  }
+  // (empty hands, looking at a bomb, a balloon, a fan or a thruster, on the ground or welded on: left click sets
+  // just that one off. Bomb: its fuse lit; balloon: blown up; fan, thruster: on, or off)
+  if (!holding() && (BUILD.useT = (BUILD.useT || 0) - dt) < 0) {
+    BUILD.useT = 0.12; BUILD.use = null;
+    const a = aimAt(null, 4), g = a && a[2];
+    if (g && !g.gone && g.c.distanceTo(chest) < 4.3 && ['bomb', 'balloon', 'fan', 'thruster'].includes(g.gadget) && !(g.gadget === 'bomb' && g.fuse > 0) && !(g.gadget === 'balloon' && g.inflated)) BUILD.use = g;
+  }
+  if (holding()) BUILD.use = null;
+  const u = BUILD.use;
+  if (u && !u.gone) {
+    const g = u.gadget, what = g === 'bomb' ? 'light the fuse' : g === 'balloon' ? 'blow it up' : g === 'fan' ? (u.on ? 'switch it off' : 'switch it on') : u.thrust > 0 ? 'switch it off' : 'fire it';
+    if (!P.hint || P.hint.startsWith('Hold')) P.hint = `${keyName(BINDS.punch[0])}: ${what}` + (u.nailed || u.group ? ` · ${keyName(BINDS.build[0])}: pry it off` : '');
+    if (hit('punch')) { trigger(u, true, true); BUILD.useT = 0.3; }   // (BUILD.use stays set this frame: no punch as well)
   }
   const it = !holding() && BUILD.pry;
   if (it && !it.gone && it.c.distanceTo(chest) < 3.2) {
@@ -493,7 +532,7 @@ function updateBuild(dt) {
     if (what && hit('build')) {
       if (g === 'seat') sitDown(it);
       else if (g === 'button' || g === 'fan') trigger(it, true);
-      else { unnail(it, true); sfx('thing', 'tree', it.c); }
+      else { unnail(it, true); sfx('pry', it.c); }
     }
   }
 }

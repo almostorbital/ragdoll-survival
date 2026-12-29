@@ -199,6 +199,7 @@ function netMessage(m) {
     if (m.c && m.c !== 'late') banner(`${p.name || 'SOMEONE'} IS OUT${m.c ? ' (' + m.c.toUpperCase() + ')' : ''}`, 'bad');
   } else if (m.t === 'nail') netNail(m);
   else if (m.t === 'pop') netPop(m);
+  else if (m.t === 'smash') { const pr = props[m.i]; if (pr && !pr.gone) smashProp(pr, false); }
   else if (m.t === 'unnail') netUnnail(m);
   else if (m.t === 'trig') netTrig(m);
   else if (m.t === 'fuse') netFuse(m);
