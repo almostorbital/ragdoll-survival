@@ -820,6 +820,7 @@ body.touch #foes { position: fixed; top: 10px; left: 50%; transform: translateX(
 #touch .tb.bld, #touch .tb.hold { display: none; }
 #touch.canUse .tb.bld { display: flex; right: 228px; bottom: 236px; width: 80px; height: 80px; font-size: 17px; background: linear-gradient(#5ae0c0, #1fb090); }
 #touch.carrying .tb.hold { display: flex; }
+#touch.canUse .tb.bld.pry { right: 316px; background: linear-gradient(#ff9a7a, #e0603a); }   /* (PRY, next to USE) */
 #touch .tb { align-items: center; justify-content: center; }
 #touch [data-a="turn"] { right: 230px; bottom: 20px; background: linear-gradient(#ffd86a, #f0a81a); }
 #touch [data-a="tilt"] { right: 230px; bottom: 86px; background: linear-gradient(#ffd86a, #f0a81a); }
@@ -858,6 +859,9 @@ body.touch #prompt { bottom: auto; top: 96px; font-size: 14px; }
    3D edge under it. Simple. (--d: the colour of a word's 3D edge) */
 #hud { --d: #1c1a2e; }
 #hpWrap, #round, #players .pl, #help, #deadMsg { background: none !important; border: none !important; box-shadow: none !important; transform: none; border-radius: 0; animation: none; }
+/* (but the round box and the out card stay centred: the transform above would knock them off to the right) */
+#round, #deadMsg { transform: translateX(-50%) !important; }
+#round > div, #deadMsg > * { text-align: center; }
 #hpWrap::before, #hpWrap .name, #hpWrap .ring { display: none; }
 #hpWrap, #round, #players, #help, #prompt, #deadMsg { color: #fff; font-weight: 900; letter-spacing: 1px;
   text-shadow: 0 1px 0 var(--d), 0 2px 0 var(--d), 0 3px 0 var(--d), 0 4px 0 var(--d), 0 5px 0 var(--d), 0 7px 10px rgba(0, 0, 0, .35);

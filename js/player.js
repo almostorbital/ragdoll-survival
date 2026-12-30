@@ -12,7 +12,7 @@ const P = {
   hang: false, climb: 0, swing: V3(), ledge: null,
   dmg: 0,   // (your damage %: the higher it is, the further hits send you. See fighters.js)
 };
-const cam = { yaw: 0, pitch: 0.3, dist: 4.2, target: V3() };
+const cam = { yaw: 0, pitch: 0.3, dist: 4.2, target: V3(), look: V3(), side: 0 };   // (look: where the camera points. Carrying a piece, it slides over your shoulder, so the piece isn't hidden behind you)
 const goal = [];
 const WALK = 3.4, RUN = 6.5, JUMP = 7;
 
@@ -22,7 +22,7 @@ function respawn() {
   P.kick = null; P.swim = false;
   releaseHands();
   initBody(P.pos, P.yaw);
-  cam.target.copy(body.pos[7]);
+  cam.target.copy(body.pos[7]); cam.look.copy(cam.target); cam.side = 0;
 }
 
 // ---------------------------------------------------------------- moving
@@ -730,10 +730,13 @@ function updateCamera(dt) {
   const pel = hipMid(body.pos, _t);
   cam.target.lerp(_t.set(pel.x, pel.y + 0.55 * S, pel.z), 1 - Math.exp(-(body.limp ? 6 : 12) * dt));
   _cd.set(Math.sin(cam.yaw) * Math.cos(cam.pitch), Math.sin(cam.pitch), Math.cos(cam.yaw) * Math.cos(cam.pitch));
+  // carrying a piece: over your right shoulder, so you can see it (and how it's turned) beside you, not behind you
+  cam.side += ((typeof CARRY !== 'undefined' && CARRY.pr ? 1 : 0) - cam.side) * (1 - Math.exp(-6 * dt));
+  cam.look.copy(cam.target).add(_t.set(Math.cos(cam.yaw) * 0.85 * S * cam.side, 0.2 * cam.side, -Math.sin(cam.yaw) * 0.85 * S * cam.side));
   // don't go behind a wall: come in closer instead
-  raycaster.set(cam.target, _cd); raycaster.far = cam.dist;
+  raycaster.set(cam.look, _cd); raycaster.far = cam.dist;
   const hit = raycaster.intersectObjects(solidMeshes)[0];
   const d = hit ? Math.max(0.4, hit.distance - 0.25) : cam.dist;
-  camera.position.copy(cam.target).addScaledVector(_cd, d);
-  camera.lookAt(cam.target);
+  camera.position.copy(cam.look).addScaledVector(_cd, d);
+  camera.lookAt(cam.look);
 }

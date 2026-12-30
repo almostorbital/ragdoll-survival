@@ -161,12 +161,12 @@ document.addEventListener('pointerlockchange', () => { if (!document.pointerLock
 const ACTIONS = {
   forward: 'Move forward', back: 'Move back', left: 'Move left', right: 'Move right',
   run: 'Run', jump: 'Jump / swim up', punch: 'Punch / swing', kick: 'Kick', grab: 'Grab (hold)',
-  flop: 'Flop (hold)', build: 'Weld it / pry it off', turn: 'Spin what you\'re holding', tilt: 'Tip over what you\'re holding', help: 'Hide the help',
+  flop: 'Flop (hold)', build: 'Weld / sit / press / switch', unweld: 'Pry it off (unweld)', turn: 'Spin what you\'re holding', tilt: 'Tip over what you\'re holding', help: 'Hide the help',
 };
 const BIND_DEFAULT = {
   forward: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
   run: ['ShiftLeft', 'ShiftRight'], jump: ['Space', ''], punch: ['Mouse0', ''], kick: ['KeyF', 'Mouse1'], grab: ['Mouse2', ''],
-  flop: ['KeyR', ''], build: ['KeyE', ''], turn: ['KeyQ', ''], tilt: ['KeyT', ''], help: ['KeyH', ''],
+  flop: ['KeyR', ''], build: ['KeyE', ''], unweld: ['KeyX', ''], turn: ['KeyQ', ''], tilt: ['KeyT', ''], help: ['KeyH', ''],
 };
 const BINDS = JSON.parse(JSON.stringify(BIND_DEFAULT));
 try { const saved = JSON.parse(localStorage.getItem('disasterKeys') || '{}'); for (const a in BINDS) if (Array.isArray(saved[a])) BINDS[a] = [saved[a][0] || '', saved[a][1] || '']; } catch (e) {}

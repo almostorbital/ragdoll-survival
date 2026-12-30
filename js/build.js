@@ -463,7 +463,7 @@ function startCarry(pr) {
   if (CARRY.pr || pr.nailed || pr.gone) return false;
   CARRY.pr = pr; pr.held = true; pr.heldBy = playerBody; pr.netT = 0; wake(pr);
   boxFrame(pr);
-  CARRY.dist = clamp(cam.target.distanceTo(pr.c), 1.3 + pr.rad * 0.6, 4.5);
+  CARRY.dist = clamp(cam.look.distanceTo(pr.c), 1.3 + pr.rad * 0.6, 4.5);
   // (its turn is kept relative to the way you're facing, so it turns with you)
   CARRY.q.copy(yawQ(cam.yaw, _byq).invert()).multiply(pr.q);
   BUILD.checkT = 0;
@@ -475,16 +475,58 @@ function dropCarry() {
   hookOn(pr, hookNear(pr), true);   // (let go by a pulley's hook: it hangs on it. See pulley.js)
   pr.held = false; pr.heldBy = null; pr.lastBy = playerBody; pr.grace = 0.6; pr.noBody = 0.3; pr.sleep = false;
 }
+// (where you're putting it, moved out of anything it would sink into: other pieces, rocks, cliffs. It can touch
+// them, to be welded on, but not go inside them: the user's call)
+const _ccT = { c: V3(), ax: V3(), ay: V3(), az: V3(), h: V3(), rad: 0 }, _ccp = V3(), _ccpush = V3(), _ccn = V3(), _ccm = new THREE.Matrix4();
+function carryClear(pr, c, q) {
+  const T = _ccT; T.c.copy(c); T.h.copy(pr.h); T.rad = pr.rad;
+  _ccm.makeRotationFromQuaternion(q); _ccm.extractBasis(T.ax, T.ay, T.az);
+  const others = [];
+  for (const o of props) if (o !== pr && o.type === 'box' && !o.gone && !(o.held && o.heldBy === playerBody) && o.c.distanceTo(c) < o.rad + pr.rad + 0.3) others.push(o);
+  for (const s of solids) if (s.c && s.h && s.c.distanceTo(c) < s.rad + pr.rad + 0.3) others.push(s);
+  if (!others.length) return;
+  for (let it = 0; it < 5; it++) {
+    let moved = false;
+    for (const o of others) {
+      _ccpush.set(0, 0, 0); let best = 0;
+      // (bits of the piece inside it...)
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) {
+        _ccp.copy(T.c).addScaledVector(T.ax, i * T.h.x * 0.98).addScaledVector(T.ay, j * T.h.y * 0.98).addScaledVector(T.az, k * T.h.z * 0.98);
+        const d = obbContact(o, _ccp, 0);
+        if (d > best) { best = d; _ccpush.copy(CN).multiplyScalar(d); }
+      }
+      // (...or its corners inside the piece)
+      const pts = o.pts || null;
+      if (pts) for (const p of pts) { const d = obbContact(T, p, 0); if (d > best) { best = d; _ccpush.copy(CN).multiplyScalar(-d); } }
+      if (best > 0.002) { T.c.add(_ccpush); moved = true; }
+    }
+    if (!moved) break;
+  }
+  c.copy(T.c);
+}
 // one frame of carrying: it glides to where you're aiming
 function carry(dt) {
   const pr = CARRY.pr;
   if (hit('turn')) CARRY.q.premultiply(_btq.setFromAxisAngle(_bup, Math.PI / 4));
   if (hit('tilt')) CARRY.q.premultiply(_btq.setFromAxisAngle(_brt, Math.PI / 4));
   if (mouse.wheel) { CARRY.dist = clamp(CARRY.dist - mouse.wheel * 0.25, 1.3 + pr.rad * 0.4, 5); mouse.wheel = 0; }
-  _bcdir.subVectors(cam.target, camera.position).normalize();
-  _bcc.copy(cam.target).addScaledVector(_bcdir, CARRY.dist);
+  _bcdir.subVectors(cam.look, camera.position).normalize();
+  // (out along where you're looking, but it stops where that runs into the ground, a cliff or a rock: it sits
+  // against a cliff's face rather than jumping up to the top of it, the user's call)
+  const reachE = Math.abs(_bcdir.dot(pr.ax)) * pr.h.x + Math.abs(_bcdir.dot(pr.ay)) * pr.h.y + Math.abs(_bcdir.dot(pr.az)) * pr.h.z;
+  let far = CARRY.dist;
+  const rise = Math.max(cam.look.y, terrainH(cam.look.x, cam.look.z)) + 0.5;   // (ground higher than you: a cliff face. Flat ground it just slides along, as before)
+  for (let d = 0.3; d < CARRY.dist + reachE; d += 0.08) {
+    _bcc.copy(cam.look).addScaledVector(_bcdir, d);
+    const g = terrainH(_bcc.x, _bcc.z);
+    let into = _bcc.y < g - 0.05 && g > rise;
+    if (!into) for (const s of solids) if (!s.noGrab && Math.abs(s.c.x - _bcc.x) < s.rad && Math.abs(s.c.z - _bcc.z) < s.rad && obbContact(s, _bcc, 0) > 0) { into = true; break; }
+    if (into) { far = Math.min(far, Math.max(0.4, d - reachE)); break; }
+  }
+  _bcc.copy(cam.look).addScaledVector(_bcdir, far);
   _bcc.y = Math.max(_bcc.y, terrainH(_bcc.x, _bcc.z) + 0.03);
   _bcq.copy(yawQ(cam.yaw, _byq)).multiply(CARRY.q);
+  carryClear(pr, _bcc, _bcq);
   const k = 1 - Math.exp(-16 * dt), keep = H / Math.max(dt, H);
   for (let i = 0; i < 8; i++) {
     _bcpt.copy(pr.local[i]).applyQuaternion(_bcq).add(_bcc);
@@ -493,6 +535,9 @@ function carry(dt) {
     was.lerpVectors(p, was, keep);   // (so it flies on at the speed it was going if you let go)
   }
   boxFrame(pr);
+  // (and where it's got to on the way, too: it doesn't cut through anything getting there)
+  _bcc.copy(pr.c); carryClear(pr, _bcc, pr.q);
+  if (_bcc.distanceToSquared(pr.c) > 1e-8) { _bcpt.subVectors(_bcc, pr.c); for (let i = 0; i < 8; i++) { pr.pts[i].add(_bcpt); pr.prev[i].add(_bcpt); } boxFrame(pr); }
   pr.noBody = 0.3;
 }
 
@@ -540,7 +585,7 @@ function updateBuild(dt) {
     pr.stood = on;
   }
   // (empty hands, looking at a welded piece close by: pry it off. Or a seat: sit on it; a button: press it)
-  if (!holding() && ((BUILD.pryT -= dt) < 0 || hit('build'))) {
+  if (!holding() && ((BUILD.pryT -= dt) < 0 || hit('build') || hit('unweld'))) {
     BUILD.pryT = 0.15; BUILD.pry = null;
     const a = aimAt(null, 4), it = a && a[2];
     if (it && !(it.scrap && it.scrap.fixed) && (it.nailed || it.group || it.onHook || it.gadget === 'seat' || it.gadget === 'button' || (it.gadget === 'fan' && it.sleep && !it.nailed)) && it.c.distanceTo(chest) < 3.2) BUILD.pry = it;
@@ -558,20 +603,23 @@ function updateBuild(dt) {
     const g = u.gadget, what = g === 'box' ? (u.open ? 'close it' : 'open it') + ` (${(u.inside || []).length} balloon${(u.inside || []).length === 1 ? '' : 's'} inside)` : g === 'bomb' ? 'light the fuse' : g === 'balloon' ? 'blow it up' : g === 'fan' ? (u.on ? 'switch it off' : 'switch it on') : g === 'lighter' ? (u.lt ? LIGHTER_DO[u.lt] : null) : u.thrust > 0 ? 'switch it off' : 'fire it';
     if (!what) { if (!P.hint || P.hint.startsWith('Hold')) P.hint = 'weld it down, then grab its lid and pull it open'; }   // (a shut lighter: you open it with your hands. See lidGrip in gadgets.js)
     else {
-    if (!P.hint || P.hint.startsWith('Hold')) P.hint = `${keyName(BINDS.punch[0])}: ${what}` + (u.nailed || u.group ? ` · ${keyName(BINDS.build[0])}: pry it off` : '');
+    if (!P.hint || P.hint.startsWith('Hold')) P.hint = `${keyName(BINDS.punch[0])}: ${what}` + (u.nailed || u.group ? ` · ${keyName(BINDS.unweld[0])}: pry it off` : '');
     if (hit('punch')) { trigger(u, true, true); BUILD.useT = 0.3; }
     }   // (BUILD.use stays set this frame: no punch as well)
   }
   const it = !holding() && BUILD.pry;
   if (it && !it.gone && it.c.distanceTo(chest) < 3.2) {
-    const g = it.gadget, what = g === 'seat' ? 'sit down' : g === 'button' ? 'press it' : g === 'fan' ? (it.on ? 'switch it off' : 'switch it on') : it.onHook ? 'untie it' : (it.nailed || it.group) ? 'pry it off' : null;
-    if (what && (!P.hint || P.hint.startsWith('Hold'))) P.hint = `${keyName(BINDS.build[0])}: ${what}`;
+    // (E: use it. Prying it off has its own key, so you can unweld a chair rather than sit in it: the user's call)
+    const g = it.gadget, what = g === 'seat' ? 'sit down' : g === 'button' ? 'press it' : g === 'fan' ? (it.on ? 'switch it off' : 'switch it on') : it.onHook ? 'untie it' : null;
+    const pry = !it.onHook && (it.nailed || it.group);
+    const say = [what && `${keyName(BINDS.build[0])}: ${what}`, pry && `${keyName(BINDS.unweld[0])}: pry it off`].filter(Boolean).join(' · ');
+    if (say && (!P.hint || P.hint.startsWith('Hold'))) P.hint = say;
     if (what && hit('build')) {
       if (g === 'seat') sitDown(it);
       else if (g === 'button' || g === 'fan') trigger(it, true);
       else if (it.onHook) unhook(it, true);
-      else { unnail(it, true); sfx('pry', it.c); }
     }
+    if (pry && hit('unweld')) { unnail(it, true); sfx('pry', it.c); }
   }
 }
 
@@ -580,7 +628,7 @@ function updateBuild(dt) {
 const _bray = V3(), _brp = V3();
 function aimAt(skip, far = 7) {
   const from = camera.position;
-  _bray.subVectors(cam.target, from); const dTarget = _bray.length(); _bray.divideScalar(dTarget || 1);
+  _bray.subVectors(cam.look, from); const dTarget = _bray.length(); _bray.divideScalar(dTarget || 1);
   const reach = far + 1;
   const near = props.filter(pr => pr !== skip && pr.type === 'box' && !pr.held && !pr.gone && pr.c.distanceTo(cam.target) < reach + pr.rad);
   const nearS = solids.filter(s => !s.noGrab && s.c.distanceTo(cam.target) < reach + s.rad);

@@ -16,12 +16,12 @@ function showKeyLists() {
     <div>${keysFor('punch')} punch / swing</div>
     <div>${keysFor('grab')} grab / pick up</div>
     <div>${keysFor('kick')} kick</div>
-    <div>${keysFor('build')} weld / pry off / sit / press</div>
+    <div>${keysFor('build')} weld / sit / press &nbsp; ${keysFor('unweld')} pry off</div>
     <div>${keysFor('turn')} spin &nbsp; ${keysFor('tilt')} tip over</div>
     <div>${keysFor('flop')} flop &nbsp; ${keysFor('help')} hide this</div>`;
   $('keyList').innerHTML = `
     <span>${move} move</span><span>${keysFor('run')} run</span><span>${keysFor('jump')} jump</span>
-    <span>${keysFor('punch')} punch</span><span>${keysFor('grab')} grab</span><span>${keysFor('kick')} kick</span><span>${keysFor('build')} weld</span><span>${keysFor('turn')} spin</span><span>${keysFor('tilt')} tip</span>
+    <span>${keysFor('punch')} punch</span><span>${keysFor('grab')} grab</span><span>${keysFor('kick')} kick</span><span>${keysFor('build')} weld</span><span>${keysFor('unweld')} unweld</span><span>${keysFor('turn')} spin</span><span>${keysFor('tilt')} tip</span>
     <span>${keysFor('flop')} flop</span><span><kbd>Esc</kbd> pause</span>`;
 }
 

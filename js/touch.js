@@ -16,13 +16,14 @@ const TOUCH_BTNS = [
   ['grab', 'GRAB', ''],
   ['flop', 'FLOP', 'small'],
   ['build', 'USE', 'bld'],
+  ['unweld', 'PRY', 'bld pry'],
   ['turn', 'SPIN', 'small hold'],
   ['tilt', 'TIP', 'small hold'],
   ['near', 'NEAR', 'small hold wheel'],
   ['far', 'FAR', 'small hold wheel'],
 ];
 // (what the hints call each key, on a phone: the button's name)
-const TOUCH_NAMES = { punch: 'PUNCH', kick: 'KICK', jump: 'JUMP', grab: 'GRAB', flop: 'FLOP', build: 'USE', turn: 'SPIN', tilt: 'TIP' };
+const TOUCH_NAMES = { punch: 'PUNCH', kick: 'KICK', jump: 'JUMP', grab: 'GRAB', flop: 'FLOP', build: 'USE', unweld: 'PRY', turn: 'SPIN', tilt: 'TIP' };
 const codeFor = a => BINDS[a] && (BINDS[a][0] || BINDS[a][1]);
 
 function buildTouch() {

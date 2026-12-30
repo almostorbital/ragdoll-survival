@@ -204,9 +204,16 @@ DISASTERS.tsunami = {
         if (!SEA.ts) SEA.ts = { dx, dz, front: 0, h: H0, flood: FLOOD, tail: 1, push: 1, back: 0 };
         const T = SEA.ts;
         // (where its front is: worked out from the clock, so it's in the same place on everyone's screen)
-        T.front = ISLE_MID.x * dx + ISLE_MID.z * dz - ISLE_MID.r - 42 + 11 * (t - 8);
+        // (it starts far out, coming in fast, and slows as it nears: it gets to the island when it always did)
+        T.front = ISLE_MID.x * dx + ISLE_MID.z * dz - ISLE_MID.r - 42 + 11 * (t - 8) - 95 * (1 - ease(8, 16, t));
         for (const pr of props) if (pr.sleep && pr.c.y < waterH(pr.c.x, pr.c.z)) wake(pr);   // (the flood picks up everything loose)
         T.tail = 1 - ease(28, 38, t); T.back = ease(27, 30, t) * (1 - ease(36, 40, t)); T.push = 1 - ease(25, 28, t);
+        // (spray blowing off the white caps on its crest, near you)
+        if (T.front > -999 && Math.random() < dt * 40) {
+          const pd = rand(-22, 22), hx = hip().x, hz = hip().z, along0 = -hx * dz + hz * dx, al = along0 + pd;
+          const x = dx * T.front - dz * al, z = dz * T.front + dx * al, y = waterH(x, z);
+          if (y > SEA.base + 1) fxPart('puff', V3(x, y + 0.3, z), { life: rand(0.6, 1.1), vel: V3(dx * rand(4, 8), rand(2, 5), dz * rand(4, 8)), drag: 1.5, s0: rand(1.5, 3), s1: 0.3, spin: 0 });
+        }
         if ((roarT -= dt) < 0) { roarT = 0.5; sfx('roar', V3(hip().x - dx * 8, 0, hip().z - dz * 8), Math.max(0.3, 1 - Math.abs(hip().x * dx + hip().z * dz - T.front) / 40)); }
         // (its face batters what's built down low, and tears a lot of it loose)
         props.forEach((pr, i) => {

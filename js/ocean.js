@@ -27,9 +27,11 @@ function tsunamiBump(x, z) {
   const T = SEA.ts;
   if (!T) return 0;
   const s = x * T.dx + z * T.dz - T.front;
-  if (s > 0) return T.h * Math.exp(-(s * s) / 6);   // (the steep face in front)
+  // (far out it sinks away to nothing: so it rises up out of the sea as it comes, and has no ends. Same as the shader)
+  const r = Math.hypot(x, z - 2), fade = r < 95 ? 1 : r > 150 ? 0 : 1 - (t => t * t * (3 - 2 * t))((r - 95) / 55);
+  if (s > 0) return fade * T.h * Math.exp(-(s * s) / 6);   // (the steep face in front)
   const f = T.flood * T.tail;
-  return f + (T.h - f) * Math.exp(s / 6);   // (and a great flood of water behind it, slowly going down)
+  return fade * (f + (T.h - f) * Math.exp(s / 6));   // (and a great flood of water behind it, slowly going down)
 }
 // how high the water's surface is at (x, z)
 function waterH(x, z) { return SEA.level + ripple(x, z, SEA.t) + tsunamiBump(x, z); }
@@ -136,7 +138,8 @@ const OCEAN_VS = `
     if (tsOn < 0.5) return 0.0;
     float s = dot(p, tsDir) - tsFront;
     float f = tsFlood * tsTail;
-    return s > 0.0 ? tsH * exp(-(s * s) / 6.0) : f + (tsH - f) * exp(s / 6.0);
+    float fade = 1.0 - smoothstep(95.0, 150.0, length(p - vec2(0.0, 2.0)));   // (it rises up out of the sea far off, and its ends sink away: no broken edges)
+    return fade * (s > 0.0 ? tsH * exp(-(s * s) / 6.0) : f + (tsH - f) * exp(s / 6.0));
   }
   void main() {
     vec4 w = modelMatrix * vec4(position, 1.0);
@@ -155,7 +158,8 @@ const OCEAN_FS = `
     if (tsOn < 0.5) return 0.0;
     float s = dot(p, tsDir) - tsFront;
     float f = tsFlood * tsTail;
-    return s > 0.0 ? tsH * exp(-(s * s) / 6.0) : f + (tsH - f) * exp(s / 6.0);
+    float fade = 1.0 - smoothstep(95.0, 150.0, length(p - vec2(0.0, 2.0)));   // (it rises up out of the sea far off, and its ends sink away: no broken edges)
+    return fade * (s > 0.0 ? tsH * exp(-(s * s) / 6.0) : f + (tsH - f) * exp(s / 6.0));
   }
   // the surface's height: the same waves as the physics, plus smaller ones you only see (for the light on it)
   float surf(vec2 p) {
@@ -191,6 +195,18 @@ const OCEAN_FS = `
     float br = 0.55 + 0.35 * sin(vW.x * 1.3 + time * 2.0) * sin(vW.z * 1.1 - time * 1.6);
     c = mix(c, foam, step(offEdge, br) * step(0.001, offEdge));
     c = mix(c, foam, step(abs(offEdge - br - 0.5), 0.07) * step(0.001, offEdge));
+    // (a tsunami: white caps breaking all along its crest, ragged, churning, and foam streaking down its back.
+    // The user's call)
+    if (tsOn > 0.5) {
+      float s = dot(vW.xz, tsDir) - tsFront, along = dot(vW.xz, vec2(-tsDir.y, tsDir.x));
+      float lump = 0.55 * sin(along * 0.9 + time * 3.1) + 0.35 * sin(along * 2.3 - time * 4.7) + 0.25 * sin(along * 5.1 + s * 2.0 + time * 6.0);
+      // (the cap: a lumpy band over the top, curling a little down its face, with blobs of foam just behind it)
+      float cap = step(s, 0.45 + 0.3 * lump) * step(-0.9 + 0.3 * lump, s);   // (a thin white cap: smaller, the user's call)
+      float blob = sin(along * 2.6 + s * 1.9 - time * 2.0) * sin(along * 1.3 - s * 2.7 + time * 1.4);
+      float trail = step(0.75, blob) * step(-3.0 + lump, s) * step(s, -1.2);
+      float hi = smoothstep(0.6, 1.5, tsH) * (1.0 - smoothstep(95.0, 140.0, length(vW.xz - vec2(0.0, 2.0))));
+      c = mix(c, foam, max(cap, trail * 0.9) * hi);
+    }
     c *= 1.0 - dark * 0.55;   // (under a storm)
     float a = mix(0.7, 1.0, smoothstep(0.0, 2.5, d));
     gl_FragColor = vec4(mix(c, fogColor, smoothstep(fogNear, fogFar, vFog)), a);

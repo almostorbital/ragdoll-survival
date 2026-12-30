@@ -508,7 +508,7 @@ function gadgetLift(dt) {
   const C = CARRY.pr;
   if (C && C.gadget === 'fan' && C.on && C.batt > 0) {
     // (flying: it takes you the way you're looking, up and down too. Gravity's off)
-    _fl.subVectors(cam.target, camera.position).normalize();
+    _fl.subVectors(cam.look, camera.position).normalize();
     if (_fl.y > -0.2) _fl.y += 0.25;   // (a little lift, so looking straight ahead you hold your height)
     _fl.normalize().multiplyScalar(8.5);
     P.vel.y += G * dt; P.onGround = false;

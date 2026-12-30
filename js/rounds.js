@@ -152,9 +152,10 @@ function die(cause, quiet) {
 }
 // (CALM: everyone's back)
 function comeBack() {
+  const wasOut = !ME.alive;   // (made it through: you stay right where you are. Only the ones who were out start over)
   ME.alive = true; ME.hp = 100; ME.cause = ''; P.dmg = 0; ME.underT = 0;
   playerRig.root.visible = true;
-  respawn();
+  if (wasOut) respawn();
   for (const [, p] of NET.peers) p.alive = true;
 }
 
@@ -223,5 +224,5 @@ function spectateCamera(dt) {
   for (const s of solids) { const d = obbContact(s, SPEC.pos, 0.5); if (d) SPEC.pos.addScaledVector(CN, d); }
   camera.position.copy(SPEC.pos);
   camera.lookAt(_sr.copy(SPEC.pos).add(_sf));
-  cam.target.copy(SPEC.pos);
+  cam.target.copy(SPEC.pos); cam.look.copy(SPEC.pos);
 }
