@@ -90,29 +90,27 @@ function placeBase() {
 // a few concrete pillars sticking straight out of the side of each cliff, at different heights: something to
 // start building off (weld to them, like the base's pillars: they never come loose)
 function cliffPillars() {
-  // (a path of them up each plateau's cliff: a staircase winding round it, each a step higher than the last and
-  // just along from it, from the ground below right up to its top, so you can hop up from one to the next. The
-  // user's call)
-  const K = SCRAP_KINDS.find(K => K.name === 'pillar'), mat = baseMaterial(K), RISE = 0.75, GAP = 1.15;
+  // (a path of them up each plateau's cliff: a staircase winding round it, just three of them: one low, one middling,
+  // one high just under its top, each further round and higher than the last. The user's call)
+  const K = SCRAP_KINDS.find(K => K.name === 'pillar'), mat = baseMaterial(K), GAP = 2.6;
   for (const M of MESAS) {
     const top = M.top != null ? M.top : terrainH(M.x, M.z);
     // (a start round it where every step's over open ground, lower than the step: not the sea, not a higher plateau)
     let best = null;
     for (let t = 0; t < 24 && !best; t++) {
       const a0 = rand(0, 6.28), dir = rand(0, 1) < 0.5 ? 1 : -1, steps = [];
-      let a = a0, y = null, ok = true;
-      for (let i = 0; i < 40; i++) {
+      let a = a0, y = null, rise = 0, ok = true;
+      for (let i = 0; i < 3; i++) {
         const edge = mesaEdge(M, a), gx = M.x + Math.cos(a) * (edge + 1.6), gz = M.z + Math.sin(a) * (edge + 1.6);
         if (islandD(gx, gz) > -1) { ok = false; break; }
         const ground = terrainH(gx, gz);
-        if (y == null) y = ground + 0.65;
+        if (y == null) { y = ground + 0.65; rise = (top - 0.55 - y) / 2; }
         if (ground > y - 0.5 || ground > top - 1.2) { ok = false; break; }
         steps.push({ a, y, edge });
-        y += RISE;
-        if (y > top - 0.55) break;
+        y += rise;
         a += dir * GAP / edge;
       }
-      if (ok && steps.length && steps[steps.length - 1].y > top - 0.55 - RISE) best = steps;
+      if (ok && steps.length === 3) best = steps;
     }
     if (!best) continue;
     for (const st of best) {
