@@ -22,8 +22,9 @@ const FX_GEO = {
   drop: new THREE.IcosahedronGeometry(0.12, 0),    // (a splash of water)
   ember: new THREE.IcosahedronGeometry(0.14, 0),   // (sparks and burning bits from a meteor)
   chunk: new THREE.DodecahedronGeometry(0.16, 0),  // (bits of rock and dirt thrown up)
-  fire: new THREE.IcosahedronGeometry(0.5, 1),     // (a ball of flame: a meteor's blast)
+  fire: new THREE.IcosahedronGeometry(0.5, 1),     // (a ball of flame: a meteor's blast. The first look: the user's call, after trying others)
   smoke: new THREE.IcosahedronGeometry(0.5, 1),    // (smoke billowing up after a blast)
+  scorch: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),   // (the burnt mark a blast leaves on the ground)
   ring: new THREE.RingGeometry(0.8, 1, 40).rotateX(-Math.PI / 2),   // (a blast's shockwave, along the ground)
 };
 const FX_MAT = {
@@ -35,15 +36,54 @@ const FX_MAT = {
   fire: new THREE.MeshBasicMaterial({ color: 0xff8a1a, transparent: true, depthWrite: false }),
 };
 
+// (a soft, lumpy puff, drawn once: white in the middle, fading out to nothing at its ragged edge. Fire, smoke and
+// scorch marks are all made of it)
+const SOFT_TEX = (() => {
+  const N = 128, c = document.createElement('canvas'); c.width = c.height = N;
+  const g = c.getContext('2d');
+  for (let i = 0; i < 14; i++) {   // (a few overlapping soft blobs, so it's lumpy, not a perfect circle)
+    const a = Math.random() * 6.28, d = i ? Math.random() * N * 0.16 : 0, r = N * (i ? 0.18 + Math.random() * 0.14 : 0.34);
+    const x = N / 2 + Math.cos(a) * d, y = N / 2 + Math.sin(a) * d, gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(255,255,255,' + (i ? 0.5 : 1) + ')'); gr.addColorStop(0.55, 'rgba(255,255,255,' + (i ? 0.3 : 0.75) + ')'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, N, N);
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace || t.colorSpace; return t;
+})();
+// (volumetric, or as good as: each soft puff is shaded as if it were a ball of smoke, lit by the sun on one side
+// and dark on the other, a little light showing through its thin edges. hot: fire, brighter in its middle)
+const PUFF_SUN = { value: new THREE.Vector3(0.4, 0.8, 0.3) };
+function puffShade(m, hot) {
+  m.onBeforeCompile = sh => {
+    sh.uniforms.sunV = PUFF_SUN;
+    sh.vertexShader = 'varying vec2 vPuv;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vPuv = uv * 2.0 - 1.0;');
+    sh.fragmentShader = 'uniform vec3 sunV; varying vec2 vPuv;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        float r2 = dot(vPuv, vPuv);
+        vec3 n = normalize(vec3(vPuv, sqrt(max(0.0, 1.0 - r2))));          // (the ball it would be)
+        float lit = clamp(dot(n, normalize(sunV)), 0.0, 1.0);
+        // (realistic shading, but sharper edges than a plain soft blur: the user's call)
+        float ta = max(texelColor.a, 0.001), sharp = smoothstep(0.1, 0.32, ta);
+        ${hot ? 'diffuseColor.rgb = mix(diffuseColor.rgb, min(diffuseColor.rgb * 1.7 + 0.2, vec3(1.0)), smoothstep(0.2, 0.95, ta) * 0.85);   // (white-hot in its middle, fading out smoothly to its edge)'
+              : 'diffuseColor.rgb *= 0.5 + 0.7 * lit;   // (lit side, shaded side)'}
+        diffuseColor.a = diffuseColor.a / ta * sharp;
+      }`);
+  };
+  m.customProgramCacheKey = () => hot ? 'puffHot' : 'puffShade';
+  return m;
+}
+const _psun = V3();
+function puffSun() { _psun.copy(sun.position).sub(sun.target.position).normalize().transformDirection(camera.matrixWorldInverse); PUFF_SUN.value.copy(_psun); }
 // (meshes are reused rather than made fresh each time)
 function fxMesh(kind) {
   const list = FX.pool[kind] || (FX.pool[kind] = []);
   let m = list.find(m => !m.visible);
   if (!m) {
     const own = kind === 'burst' || kind === 'fire' || kind === 'ring';   // (each its own colour, fading)
-    m = new THREE.Mesh(FX_GEO[kind], own ? new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, color: 0xff8a1a, side: kind === 'ring' ? THREE.DoubleSide : THREE.FrontSide, fog: kind === 'ring' }) : kind === 'smoke' ? toonM({ color: col(0x555050), transparent: true, depthWrite: false }) : FX_MAT[kind]);
-    if (kind !== 'burst' && kind !== 'fire' && kind !== 'ember' && kind !== 'ring' && kind !== 'smoke') outline(m, kind === 'star' ? 0.012 : 0.02);
-    m.renderOrder = kind === 'burst' ? 6 : kind === 'fire' ? 5 : kind === 'smoke' ? 4 : 0;   // (fire in front of its smoke)
+    m = new THREE.Mesh(FX_GEO[kind], kind === 'smoke' ? toonM({ color: col(0x555050), transparent: true, depthWrite: false })
+      : kind === 'scorch' ? new THREE.MeshBasicMaterial({ map: SOFT_TEX, color: 0x555050, transparent: true, depthWrite: false })
+      : own ? new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, color: 0xff8a1a, side: kind === 'ring' ? THREE.DoubleSide : THREE.FrontSide, fog: kind === 'ring' }) : FX_MAT[kind]);
+    if (kind !== 'burst' && kind !== 'fire' && kind !== 'ember' && kind !== 'ring' && kind !== 'smoke' && kind !== 'scorch') outline(m, kind === 'star' ? 0.012 : 0.02);
+    m.renderOrder = kind === 'burst' ? 6 : kind === 'fire' ? 5 : kind === 'smoke' ? 4 : kind === 'scorch' ? 1 : 0;   // (fire in front of its smoke)
     scene.add(m); list.push(m);
   }
   m.visible = true;
@@ -55,7 +95,7 @@ function fxPart(kind, pos, o) {
   if (!!o.nofog === m.material.fog && (o.nofog || m.material !== FX_MAT[kind])) { m.material.fog = !o.nofog; m.material.needsUpdate = true; }   // (far off things: the volcano's smoke)
   m.position.copy(pos);
   m.scale.setScalar(o.delay ? 0.001 : o.s0 || 1);
-  const p = Object.assign({ m, kind, t: 0, life: 0.5, vel: V3(), spin: rand(-12, 12), s0: 1, s1: 1 }, o);
+  const p = Object.assign({ m, kind, t: 0, life: 0.5, vel: V3(), spin: rand(-12, 12), s0: 1, s1: 1, rot: rand(0, 6.28) }, o);   // (rot: each soft puff turned its own way, so they don't all look the same)
   if (o.c1 != null) { p.col0 = new THREE.Color(o.color); p.col1 = new THREE.Color(o.c1); }   // (changing colour as it goes: hot to cool)
   if (o.delay) p.t = -o.delay;
   FX.parts.push(p);
@@ -212,6 +252,106 @@ function landings() {
   }
 }
 
+// ---------------------------------------------------------------- the fireball
+// One ball, its surface like lava: glowing yellow cracks between orange, flowing over it. It swells out fast, then
+// cools: dark crust spreads over it, and at the end it breaks up into holes and is gone.
+const FIREBALLS = [];
+const FIREBALL_GEO = new THREE.SphereGeometry(1, 64, 24, 0, Math.PI * 2, 0, Math.PI / 2);   // (a half ball: a dome of fire on the ground)
+const FIREBALL_VS = `
+  uniform float age, seed; varying vec3 vP; varying vec3 vN; varying vec3 vV;
+  float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+  float n3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }
+  void main() {
+    vP = position;
+    vec3 p = position * (1.0 + (n3(position * 3.0 + seed + vec3(0.0, -age * 4.0, 0.0)) - 0.5) * 0.4 * smoothstep(0.0, 0.3, position.y));   // (lumpy, boiling: but flat along the ground)
+    vec4 w = modelMatrix * vec4(p, 1.0);
+    vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - w.xyz);
+    gl_Position = projectionMatrix * viewMatrix * w;
+  }`;
+const FIREBALL_FS = `
+  uniform float age, seed; varying vec3 vP; varying vec3 vN; varying vec3 vV;
+  float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+  float n3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }
+  float fbm(vec3 p) { float f = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { f += a * n3(p); p = p * 2.1 + 3.1; a *= 0.5; } return f; }
+  void main() {
+    // (an explosion: fire churning up over it, white-hot at its heart, yellow, orange, then dark red and sooty at
+    // its edges; it darkens to smoke as it goes, and breaks up at the end)
+    vec3 q = vP * 2.4 + vec3(seed, seed * 0.7, 0.0) + vec3(0.0, -age * 5.0, 0.0);
+    float n = fbm(q + fbm(q * 0.8 + 9.0) * 1.5);
+    float rim = 1.0 - abs(dot(normalize(vN), normalize(vV)));
+    if (n3(vP * 4.0 + seed * 2.0) * 0.6 + n * 0.5 < smoothstep(0.55, 1.0, age) * 1.0 + rim * smoothstep(0.3, 1.0, age) * 0.35) discard;
+    float heat = clamp(n * 1.6 + 0.3 - age * age * 1.3 - rim * 0.3 + (1.0 - smoothstep(0.0, 0.25, age)) * 0.5, 0.0, 1.0);
+    vec3 c = mix(vec3(0.16, 0.1, 0.08), vec3(0.75, 0.12, 0.02), smoothstep(0.0, 0.25, heat));   // (soot to red)
+    c = mix(c, vec3(1.0, 0.45, 0.03), smoothstep(0.2, 0.5, heat));                               // (orange)
+    c = mix(c, vec3(1.0, 0.85, 0.2), smoothstep(0.45, 0.75, heat));                              // (yellow)
+    c = mix(c, vec3(1.0, 0.98, 0.85), smoothstep(0.75, 1.0, heat));                              // (white-hot)
+    gl_FragColor = vec4(c, 1.0);
+  }`;
+function fxFireball(at, s) {
+  let F = FIREBALLS.find(F => F.t >= F.life);
+  if (!F) {
+    const mat = new THREE.ShaderMaterial({ uniforms: { age: { value: 0 }, seed: { value: 0 } }, vertexShader: FIREBALL_VS, fragmentShader: FIREBALL_FS });
+    F = { m: new THREE.Mesh(FIREBALL_GEO, mat) }; F.m.renderOrder = 5; F.m.frustumCulled = false; scene.add(F.m); FIREBALLS.push(F);
+  }
+  F.t = 0; F.life = 1.1 + 0.25 * Math.sqrt(s); F.s = s; F.at = at.clone(); F.m.visible = true;
+  F.m.material.uniforms.seed.value = rand(0, 50); F.m.rotation.set(rand(0, 6), rand(0, 6), rand(0, 6));
+}
+function updateFireballs(dt) {
+  for (const F of FIREBALLS) {
+    if (F.t >= F.life) { F.m.visible = false; continue; }
+    F.t += dt;
+    const k = Math.min(1, F.t / F.life), R = F.s * (0.6 + 3.2 * (1 - Math.pow(1 - Math.min(1, k * 4), 3)) + 0.7 * k);   // (out fast, then slowly)
+    F.m.scale.setScalar(R);
+    F.m.position.copy(F.at).y += -0.5 + k * F.s * 0.6;   // (sitting on the ground, lifting a little as it goes)
+    F.m.material.uniforms.age.value = k;
+  }
+}
+
+// ---------------------------------------------------------------- the explosion model
+// The user's downloaded explosion ("Animated Explosion FX" by adarose, CC BY-NC-SA 4.0: credited on the title
+// screen). One mesh, its shape animated: played once wherever something blows up.
+const BOOM_MODEL = { geo: null, mat: null, clip: null, R: 1, pool: [] };
+if (false) new THREE.GLTFLoader().load('models/explosion/scene.gltf', gltf => {   // (off: the user tried it and went back to the realistic one)
+  let src = null; gltf.scene.traverse(o => { if (o.isMesh && !src) src = o; });
+  if (!src) return;
+  const geo = src.geometry;   // (already upright, its foot at 0: the nodes above it only turn it and turn it back)
+  // (how far out it gets at its biggest: its last shape)
+  const pos = geo.attributes.position, last = (geo.morphAttributes.position || []).slice(-1)[0];
+  let R = 0;
+  for (let i = 0; i < pos.count; i++) R = Math.max(R, Math.hypot(pos.getX(i) + (last ? last.getX(i) : 0), pos.getZ(i) + (last ? last.getZ(i) : 0)));
+  BOOM_MODEL.R = R || 1;
+  const sm = src.material;
+  BOOM_MODEL.mat = new THREE.MeshBasicMaterial({ map: sm.emissiveMap || sm.map, color: new THREE.Color(1.6, 1.45, 1.25),   // (brighter than its texture: it's glowing)
+    side: THREE.DoubleSide, morphTargets: true, fog: false });
+  BOOM_MODEL.geo = geo; BOOM_MODEL.clip = gltf.animations[0] || null; BOOM_MODEL.srcName = src.name;
+}, null, err => console.warn('explosion model', err));
+function fxBoomModel(at, s) {
+  if (!BOOM_MODEL.geo) return false;
+  let B = BOOM_MODEL.pool.find(B => !B.m.visible);
+  if (!B) {
+    const m = new THREE.Mesh(BOOM_MODEL.geo, BOOM_MODEL.mat); m.name = BOOM_MODEL.srcName; m.frustumCulled = false; m.renderOrder = 5;
+    const mix = new THREE.AnimationMixer(m), act = BOOM_MODEL.clip ? mix.clipAction(BOOM_MODEL.clip) : null;
+    if (act) { act.setLoop(THREE.LoopOnce); act.clampWhenFinished = true; }
+    scene.add(m); B = { m, mix, act, t: 0 }; BOOM_MODEL.pool.push(B);
+  }
+  B.t = 0; B.life = BOOM_MODEL.clip ? BOOM_MODEL.clip.duration : 1.5;
+  B.m.visible = true; B.m.position.copy(at); B.m.position.y -= 0.4;
+  B.m.rotation.y = rand(0, 6.28); B.m.scale.setScalar(3.3 * s);   // (its fireball about 3 m across per size; its bits fly out much further)
+  if (B.act) { B.act.reset(); B.act.play(); }
+  return true;
+}
+function updateBoomModels(dt) {
+  for (const B of BOOM_MODEL.pool) {
+    if (!B.m.visible) continue;
+    B.t += dt; B.mix.update(dt);
+    if (B.t >= B.life) { B.m.visible = false; if (B.act) B.act.stop(); }
+  }
+}
+
 // ---------------------------------------------------------------- a big explosion (a meteor, a bomb, a lava bomb)
 // A white flash, then a fireball that boils up and cools from yellow through orange to dark red, a column of
 // smoke rolling up after it, a shockwave racing out along the ground, rocks and sparks thrown everywhere, and a
@@ -245,7 +385,10 @@ function fxExplosion(at, s = 1) {
     fxPart('burst', p, { life: 0.2, delay: dl, s0: 0.5 * s, s1: 3 * s, color: 0xfff080, fade: true });
     for (let k = 0; k < 5; k++) fxPart('fire', p, { life: rand(0.4, 0.7), delay: dl, s0: rand(0.9, 1.4) * s, s1: 0.2, fade: true, vel: V3(rand(-3, 3), rand(1, 4), rand(-3, 3)), spin: 0, color: 0xffd800, c1: 0xff3000 });
   }
-  // (the light: a few kept ready, so making one never stalls the game)
+  boomLight(at, s);
+}
+// (the light: a few kept ready, so making one never stalls the game)
+function boomLight(at, s) {
   let L = BLAST_LIGHTS.find(L => L.t <= 0) || BLAST_LIGHTS[0];
   L.t = 0.9; L.s = s; L.light.position.copy(at).y += 1.5;
   if (typeof hip === 'function' && hip().distanceTo(at) < 18 * s) FX.stop = Math.max(FX.stop, 0.05);   // (a tiny freeze, close up)
@@ -314,7 +457,7 @@ function updateFX(dt) {
   landings();
   updateDizzy(dt);
   updateFaces(dt);
-  updateBlastLights(dt); updateShards(dt);
+  updateBlastLights(dt); updateShards(dt); puffSun(); updateFireballs(dt); updateBoomModels(dt);
   for (let i = FX.parts.length - 1; i >= 0; i--) {
     const p = FX.parts[i];
     p.t += dt;
@@ -326,12 +469,14 @@ function updateFX(dt) {
     if (p.drag) p.vel.multiplyScalar(Math.exp(-p.drag * dt));
     p.m.position.addScaledVector(p.vel, dt);
     if (p.trail && Math.random() < dt * 40) fxPart(Math.random() < 0.6 ? 'fire' : 'smoke', p.m.position, Math.random() < 0.6 ? { life: 0.3, s0: 0.7, s1: 0.1, fade: true, spin: 0, color: 0xffb040, c1: 0x802010 } : { life: 0.9, s0: 0.5, s1: 1.2, fade: true, spin: 0, color: 0x3a3430, c1: 0x9a948c });   // (a trail)
-    if (p.kind === 'ring') p.m.quaternion.identity();   // (lying flat)
+    if (p.kind === 'ring' || p.kind === 'scorch') { p.m.quaternion.identity(); if (p.kind === 'scorch') p.m.rotateY(p.rot); }   // (lying flat)
     else { p.m.quaternion.copy(camera.quaternion); if (p.spin) p.m.rotateZ(p.spin * p.t); }
     const puffy = p.kind === 'puff';
     const e = puffy ? Math.sin(Math.min(1, k * 3) * Math.PI / 2) * (1 - k) + 0.01 : 1 - (1 - k) * (1 - k);
-    p.m.scale.setScalar(puffy ? p.s0 * 1.6 * e : p.s0 + (p.s1 - p.s0) * e);
-    if (p.fade) p.m.material.opacity = p.kind === 'smoke' ? Math.min(1, (1 - k) * 1.6) * 0.85 : p.kind === 'fire' ? Math.min(1, (1 - k) * 2.5) : 1 - k;   // (fire stays solid and bright, then goes)
+    // (fire and smoke: they swell out, then shrink away to nothing at the end. Solid all the way)
+    const solid = false, gone = 1;
+    p.m.scale.setScalar((puffy ? p.s0 * 1.6 * e : p.s0 + (p.s1 - p.s0) * e) * gone + 0.001);
+    if (p.fade && !solid) p.m.material.opacity = p.kind === 'scorch' ? Math.min(1, (1 - k) * 3) * 0.8 : p.kind === 'smoke' ? Math.min(1, (1 - k) * 1.6) * 0.85 : p.kind === 'fire' ? Math.min(1, (1 - k) * 2.5) : (1 - k) * (p.op || 1);   // (fire stays solid and bright, then goes)
   }
   // the comic words follow the spot they popped up at (and don't pile up on each other: a newer one that would
   // cover an older one sits just above it instead)

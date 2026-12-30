@@ -29,7 +29,9 @@ const SCRAP_KINDS = [
   // (the user's traffic cone, from "cone prop": 0.3 of the model's size (its whole size, with its modifiers: 2.2 m wide, 2.8 m tall). Plastic: acid doesn't eat it)
   { name: 'cone', model: 'Cylinder', turn: 0, scale: 0.3, w: 0.67, h: 0.84, d: 0.67, mass: 0.8, color: 0xff7a1a, n: 6, metal: true, hp: 120 },
   // gadgets (see gadgets.js)
-  { name: 'lighter', model: 'lighter', turn: 0, scale: 0.07, w: 0.6, h: 0.81, d: 0.15, mass: 0.6, color: 0x9a9ca2, n: 5, metal: true, gadget: 'lighter', hp: 200 },   // (a big lighter: pull its lid open, then light it, and its flame sets wood alight. The model: "Zippo Lighter - 60s Style" by Kingy, CC BY-NC 4.0, credited in index.html)
+  { name: 'lighter', model: 'lighter', turn: 0, scale: 0.14, w: 1.2, h: 1.62, d: 0.3, mass: 3, color: 0x9a9ca2, n: 5, metal: true, gadget: 'lighter', hp: 200 },   // (a big lighter: pull its lid open, then light it, and its flame sets wood alight. The model: "Zippo Lighter - 60s Style" by Kingy, CC BY-NC 4.0, credited in index.html)
+  { name: 'pulley', model: 'pulley', turn: 0, scale: 0.35, w: 0.7, h: 0.7, d: 0.44, mass: 1.5, color: 0x525a66, n: 3, metal: true, gadget: 'pulley', hp: 300 },   // (the user's wheel: weld it up high; a rope over it, a hook each end. See pulley.js)
+  { name: 'weight', model: 'weight', turn: 0, scale: 0.45, w: 0.9, h: 0.9, d: 0.9, mass: 25, color: 0x101114, n: 1, metal: true, hp: 600 },   // (the user's weight: the heaviest thing there is, for the pulleys)
   { name: 'bomb', model: 'bomb', w: 0.79, h: 0.46, d: 0.46, mass: 1.5, color: 0x2a2a34, n: 5, metal: true, gadget: 'bomb', hp: 100 },
   { name: 'thruster', model: 'thruster', w: 0.6, h: 0.46, d: 0.6, mass: 2, color: 0xd04a3a, n: 4, metal: true, gadget: 'thruster', hp: 300 },
   // (the user's chair and bench, from "game props chair for disasters": turned round so you sit facing out of
@@ -168,7 +170,7 @@ function buildScrap() {
       k++;
     }
   }
-  placeBase(); cliffPillars(); fillBoxes();
+  placeBase(); cliffPillars(); fillBoxes(); makeHooks();
 }
 // (each balloon box starts with three balloons in it, flat; and gets them back at the start of every round)
 function fillBoxes() {
@@ -261,7 +263,8 @@ function propModel(K) {
         // (the lighter's lid: hinged at its bottom corner, on the -x side, so it flips open sideways)
         if (!p.hinge) { p.geo.computeBoundingBox(); const bb = p.geo.boundingBox; p.hinge = V3(bb.min.x, bb.min.y, 0); p.geo = p.geo.clone().translate(-p.hinge.x, -p.hinge.y, 0); }
         m.geometry = p.geo; m.children.forEach(c => c.geometry = p.geo);
-        m.position.copy(p.hinge); mesh.userData.lid = m;
+        if (!p.tip) { p.geo.computeBoundingBox(); p.tip = V3(p.geo.boundingBox.max.x, p.geo.boundingBox.max.y, 0); }
+        m.position.copy(p.hinge); mesh.userData.lid = m; mesh.userData.hinge = p.hinge; mesh.userData.tip = p.tip;
       }
       if (K.gadget === 'box' && /door/.test(p.obj || '')) {
         // (a lid flap: hinged along its outside edge, so it swings up and open)
@@ -469,6 +472,7 @@ function startCarry(pr) {
 function dropCarry() {
   const pr = CARRY.pr; CARRY.pr = null;
   if (!pr || pr.nailed) return;
+  hookOn(pr, hookNear(pr), true);   // (let go by a pulley's hook: it hangs on it. See pulley.js)
   pr.held = false; pr.heldBy = null; pr.lastBy = playerBody; pr.grace = 0.6; pr.noBody = 0.3; pr.sleep = false;
 }
 // one frame of carrying: it glides to where you're aiming
@@ -507,9 +511,10 @@ function updateBuild(dt) {
       if (hit('punch') && !(pr.fuse > 0)) lightFuse(pr, FUSE_T, true);
     }
     if (pr.gadget === 'thruster') keys = 'it pushes the way the yellow arrow points · ' + keys;
+    if (hookNear(pr)) keys = 'let go: tie it to the rope · ' + keys;
     if (pr.gadget === 'lighter') {
-      keys = `${keyName(BINDS.punch[0])}: ${LIGHTER_DO[pr.lt || 0]}` + (pr.lt === 2 ? ' · touch its flame to wood' : '') + ' · ' + keys;
-      if (hit('punch')) trigger(pr, true, true);
+      keys = (pr.lt ? `${keyName(BINDS.punch[0])}: ${LIGHTER_DO[pr.lt]}` + (pr.lt === 2 ? ' · touch its flame to wood' : '') : 'weld it down, then grab its lid and pull it open') + ' · ' + keys;
+      if (pr.lt && hit('punch')) trigger(pr, true, true);
     }
     if (pr.gadget === 'fan') {
       keys = `${keyName(BINDS.punch[0])}: ${pr.on ? 'switch it off' : 'switch it on: it flies you where you look'} · ` + keys;
@@ -538,7 +543,7 @@ function updateBuild(dt) {
   if (!holding() && ((BUILD.pryT -= dt) < 0 || hit('build'))) {
     BUILD.pryT = 0.15; BUILD.pry = null;
     const a = aimAt(null, 4), it = a && a[2];
-    if (it && !(it.scrap && it.scrap.fixed) && (it.nailed || it.group || it.gadget === 'seat' || it.gadget === 'button' || (it.gadget === 'fan' && it.sleep && !it.nailed)) && it.c.distanceTo(chest) < 3.2) BUILD.pry = it;
+    if (it && !(it.scrap && it.scrap.fixed) && (it.nailed || it.group || it.onHook || it.gadget === 'seat' || it.gadget === 'button' || (it.gadget === 'fan' && it.sleep && !it.nailed)) && it.c.distanceTo(chest) < 3.2) BUILD.pry = it;
   }
   // (empty hands, looking at a bomb, a balloon, a fan or a thruster, on the ground or welded on: left click sets
   // just that one off. Bomb: its fuse lit; balloon: blown up; fan, thruster: on, or off)
@@ -550,17 +555,21 @@ function updateBuild(dt) {
   if (holding()) BUILD.use = null;
   const u = BUILD.use;
   if (u && !u.gone) {
-    const g = u.gadget, what = g === 'box' ? (u.open ? 'close it' : 'open it') + ` (${(u.inside || []).length} balloon${(u.inside || []).length === 1 ? '' : 's'} inside)` : g === 'bomb' ? 'light the fuse' : g === 'balloon' ? 'blow it up' : g === 'fan' ? (u.on ? 'switch it off' : 'switch it on') : g === 'lighter' ? LIGHTER_DO[u.lt || 0] : u.thrust > 0 ? 'switch it off' : 'fire it';
+    const g = u.gadget, what = g === 'box' ? (u.open ? 'close it' : 'open it') + ` (${(u.inside || []).length} balloon${(u.inside || []).length === 1 ? '' : 's'} inside)` : g === 'bomb' ? 'light the fuse' : g === 'balloon' ? 'blow it up' : g === 'fan' ? (u.on ? 'switch it off' : 'switch it on') : g === 'lighter' ? (u.lt ? LIGHTER_DO[u.lt] : null) : u.thrust > 0 ? 'switch it off' : 'fire it';
+    if (!what) { if (!P.hint || P.hint.startsWith('Hold')) P.hint = 'weld it down, then grab its lid and pull it open'; }   // (a shut lighter: you open it with your hands. See lidGrip in gadgets.js)
+    else {
     if (!P.hint || P.hint.startsWith('Hold')) P.hint = `${keyName(BINDS.punch[0])}: ${what}` + (u.nailed || u.group ? ` · ${keyName(BINDS.build[0])}: pry it off` : '');
-    if (hit('punch')) { trigger(u, true, true); BUILD.useT = 0.3; }   // (BUILD.use stays set this frame: no punch as well)
+    if (hit('punch')) { trigger(u, true, true); BUILD.useT = 0.3; }
+    }   // (BUILD.use stays set this frame: no punch as well)
   }
   const it = !holding() && BUILD.pry;
   if (it && !it.gone && it.c.distanceTo(chest) < 3.2) {
-    const g = it.gadget, what = g === 'seat' ? 'sit down' : g === 'button' ? 'press it' : g === 'fan' ? (it.on ? 'switch it off' : 'switch it on') : (it.nailed || it.group) ? 'pry it off' : null;
+    const g = it.gadget, what = g === 'seat' ? 'sit down' : g === 'button' ? 'press it' : g === 'fan' ? (it.on ? 'switch it off' : 'switch it on') : it.onHook ? 'untie it' : (it.nailed || it.group) ? 'pry it off' : null;
     if (what && (!P.hint || P.hint.startsWith('Hold'))) P.hint = `${keyName(BINDS.build[0])}: ${what}`;
     if (what && hit('build')) {
       if (g === 'seat') sitDown(it);
       else if (g === 'button' || g === 'fan') trigger(it, true);
+      else if (it.onHook) unhook(it, true);
       else { unnail(it, true); sfx('pry', it.c); }
     }
   }
@@ -591,7 +600,7 @@ const woody = pr => pr.scrap && !pr.scrap.metal && !pr.gone;
 function ignite(thing) {
   if (thing.gadget === 'bomb') { if (!thing.gone) lightFuse(thing, 0.8 + Math.random() * 0.6, false); return; }   // (fire and a bomb...)
   if (thing.fire > 0 || thing.burnt) return;
-  if (thing.pts && !SNOW.on) return;   // (pieces don't burn (the user's call), except in a blizzard: there you need a fire. See blizzard.js)
+  if (thing.pts && !woody(thing)) return;   // (metal doesn't burn: wood does, any time)
   thing.fire = 0.001;
 }
 function burnAway(pr) {

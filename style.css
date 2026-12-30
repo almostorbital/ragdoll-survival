@@ -853,3 +853,81 @@ body.touch #prompt { bottom: auto; top: 96px; font-size: 14px; }
 #testList { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px; }
 #testList button { margin: 0; padding: 6px 12px; font-size: 14px; font-weight: 900; letter-spacing: 1px; }
 #testList p { margin: 0; font-weight: 900; }
+
+/* 3D WORDS (the user's call): no boxes or cards, just chunky words standing up off the screen, each with a solid
+   3D edge under it. Simple. (--d: the colour of a word's 3D edge) */
+#hud { --d: #1c1a2e; }
+#hpWrap, #round, #players .pl, #help, #deadMsg { background: none !important; border: none !important; box-shadow: none !important; transform: none; border-radius: 0; animation: none; }
+#hpWrap::before, #hpWrap .name, #hpWrap .ring { display: none; }
+#hpWrap, #round, #players, #help, #prompt, #deadMsg { color: #fff; font-weight: 900; letter-spacing: 1px;
+  text-shadow: 0 1px 0 var(--d), 0 2px 0 var(--d), 0 3px 0 var(--d), 0 4px 0 var(--d), 0 5px 0 var(--d), 0 7px 10px rgba(0, 0, 0, .35);
+  -webkit-text-stroke: 1px var(--d); paint-order: stroke fill; }
+#hpWrap { padding: 0; gap: 0; }
+#hpWrap .num span { font-size: 64px; color: #fff; -webkit-text-stroke: 2px var(--d);
+  text-shadow: 0 2px 0 var(--d), 0 4px 0 var(--d), 0 6px 0 var(--d), 0 8px 0 var(--d), 0 10px 12px rgba(0, 0, 0, .35); }
+#hpWrap .num::after { content: "HP"; font-size: 24px; margin-left: 6px; color: #ffd23a; }
+#hpWrap .hpbar .bar { width: 170px; height: 12px; border: 2px solid var(--d); border-radius: 7px; background: rgba(255, 255, 255, .5); box-shadow: 0 4px 0 var(--d); margin: 4px 0 8px; }
+#hpWrap .dmgbar { font-size: 12px; color: #fff; gap: 6px; }
+#hpWrap .dmgbar span { color: #ff9a3a; }
+#hpWrap .dmgbar .bar { display: none; }
+#hpWrap .dmgbar b { font-size: 16px; color: #fff; }
+#hpWrap.hurt .num span { color: #ff6a5a; }
+#hpWrap.dead { filter: grayscale(1); opacity: .6; }
+#round { padding: 0; min-width: 0; }
+#roundNum { font-size: 13px; color: #ffd23a; letter-spacing: 3px; }
+#roundName { font-size: 22px; color: #fff; }
+#roundClock { font-size: 46px; color: #fff; -webkit-text-stroke: 2px var(--d);
+  text-shadow: 0 2px 0 var(--d), 0 4px 0 var(--d), 0 6px 0 var(--d), 0 8px 10px rgba(0, 0, 0, .35); }
+#round.calm #roundClock { color: #5ad1ff; }
+#round.disaster #roundName, #round.disaster #roundClock { color: #ff5a4a; }
+#round.end #roundClock { color: #7fe05a; }
+#readyBtn { display: none; margin: 4px auto 0; padding: 0; background: none; border: none; box-shadow: none; cursor: pointer; pointer-events: auto;
+  font: inherit; font-size: 15px; font-weight: 900; letter-spacing: 2px; color: #ffd23a; text-shadow: inherit; -webkit-text-stroke: inherit; }
+#round.calm #readyBtn { display: block; }
+#readyBtn.on { color: #7fe05a; }
+#players { gap: 2px; min-width: 0; justify-items: end; }
+#players .pl { padding: 0; gap: 6px; font-size: 15px; }
+#players .pl .face { width: 24px; height: 24px; }
+#players .pl b { font-size: 20px; color: #ffd23a; }
+#players .pl b::after { content: " survived"; font-size: 11px; color: #fff; }
+#players .pl.me .nm { color: #5ad1ff; }
+#players .pl.out { opacity: .5; }
+#players .pl.ready .nm::after { content: " ✔"; color: #7fe05a; }
+#help { font-size: 12px; gap: 2px; padding: 0; }
+#help kbd { background: #fff; color: var(--d); text-shadow: none; -webkit-text-stroke: 0; border: 2px solid var(--d); box-shadow: 0 3px 0 var(--d); border-radius: 6px; }
+#prompt { background: none !important; border: none !important; box-shadow: none !important; font-size: 18px; }
+#prompt.danger { color: #ff5a4a; }
+#slash .main { font-size: min(72px, 7.5vw); }
+#slash .sub { font-size: min(22px, 2.6vw); }
+#slash .band { padding: 6px 0 6px; }
+/* a lit bomb's fuse: the seconds left, over it */
+#bombTags { position: fixed; inset: 0; pointer-events: none; z-index: 4; }
+#bombTags b { position: absolute; transform: translate(-50%, -100%); font-size: 30px; font-weight: 900; color: #ffd23a;
+  -webkit-text-stroke: 2px var(--ink); text-shadow: 0 3px 0 var(--ink); }
+#bombTags b.soon { color: #ff4a3a; font-size: 38px; }
+/* (the big moments too: just the words, big and 3D, no stripe behind them) */
+#slash .band, #slash.round .band, #slash.win .band, #slash.lose .band { background: none !important; box-shadow: none !important; border: none !important; transform: rotate(-3deg); }
+#slash .band::before, #slash .band::after { display: none; }
+#slash .main { color: #fff; -webkit-text-stroke: 3px #1c1a2e; paint-order: stroke fill;
+  text-shadow: 0 3px 0 #1c1a2e, 0 6px 0 #1c1a2e, 0 9px 0 #1c1a2e, 0 12px 0 #1c1a2e, 0 16px 18px rgba(0, 0, 0, .35) !important; }
+#slash.lose .main { color: #ff5a4a; }
+#slash.win .main { color: #ffd23a; }
+#slash .sub { color: #fff !important; -webkit-text-stroke: 1px #1c1a2e; paint-order: stroke fill;
+  text-shadow: 0 2px 0 #1c1a2e, 0 4px 0 #1c1a2e, 0 6px 8px rgba(0, 0, 0, .35) !important; }
+/* JUST WHITE LETTERS (the user's call, over the 3D words): plain white text, no 3D edge, no colours, no boxes.
+   Only a soft shadow, so it can still be read against the sky and the snow */
+#hud, #hud *, #slash .main, #slash .sub, #readyBtn, #bombTags b, #countdown {
+  color: #fff !important; -webkit-text-stroke: 0 !important;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, .55), 0 0 2px rgba(0, 0, 0, .35) !important; }
+#hud kbd { background: none !important; border: 1.5px solid rgba(255, 255, 255, .85) !important; box-shadow: none !important; border-radius: 5px; }
+#hpWrap .num::after { content: " HP"; }
+#hpWrap .hpbar .bar { border: none !important; box-shadow: 0 1px 4px rgba(0, 0, 0, .4) !important; background: rgba(255, 255, 255, .3) !important; height: 8px; }
+#hpWrap .hpbar i { background: #fff !important; }
+#hpWrap.hurt .num span { opacity: .7; }
+#slash .main { font-weight: 900; }
+#hpWrap .num::after, #players .pl b::after, #players .pl .nm::after { color: #fff !important; text-shadow: 0 1px 4px rgba(0, 0, 0, .55) !important; -webkit-text-stroke: 0 !important; }
+/* (rounder letters: Fredoka, from Google Fonts; the old round fonts if it can't load) */
+#hud, #hud *, #slash, #countdown, #bombTags, #readyBtn, #deadMsg { font-family: "Fredoka", var(--font) !important; font-weight: 600 !important; letter-spacing: .5px !important; }
+#hpWrap .num span, #roundClock, #slash .main { font-weight: 700 !important; }
+/* READY? PRESS V: top left (the user's call) */
+#readyBtn { position: absolute; top: 18px; left: 22px; margin: 0; font-size: 17px; }

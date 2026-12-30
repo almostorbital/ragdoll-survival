@@ -25,7 +25,7 @@ makeIsland();
 Math.random = trueRandom;   // (the island's built: properly random from here on. See ROOM in core.js)
 
 // (the props' models first: see dressScrap in build.js. If they won't load, the pieces stay plain boxes)
-const PROP_FILES = ['models/props.glb', 'models/props2.glb', 'models/props3.glb', 'models/props4.glb', 'models/props6.glb', 'models/props7.glb'];   // (props7: the lighter)   // (props2: the chair and the bench; props3: the cone; props4: the pillar; props6: the desk fan. props5, the balloon box, is out for now)
+const PROP_FILES = ['models/props.glb', 'models/props2.glb', 'models/props3.glb', 'models/props4.glb', 'models/props6.glb', 'models/props7.glb', 'models/props8.glb'];   // (props8: the user's pulley wheel and weight)   // (props7: the lighter)   // (props2: the chair and the bench; props3: the cone; props4: the pillar; props6: the desk fan. props5, the balloon box, is out for now)
 (function loadProps(i) {
   if (i >= PROP_FILES.length) { dressScrap(); loadRagdoll(); return; }
   new THREE.GLTFLoader().load(PROP_FILES[i], gltf => { keepModels(gltf); loadProps(i + 1); }, null, err => { console.warn(PROP_FILES[i], err); loadProps(i + 1); });
@@ -34,7 +34,7 @@ function loadRagdoll() { new THREE.GLTFLoader().load('models/ragdoll.glb', gltf 
   playerRig = setupRig(gltf, myColor());
   respawn();
   for (let i = 0; i < MAX_FIGHTERS; i++) loadFighter(i);
-  loadZombies();
+  loadZombies(); loadGhosts();
   updateCamera(1);
   ready = true;
   buildUI();
@@ -59,7 +59,8 @@ function pauseGame() {
   showMenu(true);
 }
 $('play').onclick = startGame;
-// TEST A DISASTER (on the menu): pick one, and it starts right now. (Online, only the host can: it's their clock)
+// TEST A DISASTER (on the menu): pick one, and it starts in 10 seconds (a countdown, to get ready: the user's
+// call). (Online, only the host can: it's their clock)
 $('testBtn').onclick = () => {
   const L = $('testList'), open = L.style.display === 'none';
   L.style.display = open ? '' : 'none';
@@ -72,8 +73,11 @@ $('testBtn').onclick = () => {
       if (!ready) return;
       L.style.display = 'none';
       startGame();
-      if (!ME.alive) comeBack();
-      setPhase(ROUND.n + 1, 'disaster', [k], (trueRandom() * 2 ** 31) | 0, 0);
+      // (into the calm, 10 seconds from its end, with this one next. Already calm: just the clock moved on)
+      const el = Math.max(0, calmLength() - 10);
+      if (ROUND.phase === 'calm') { ROUND.next = [k]; ROUND.start = performance.now() - el * 1000; if (NET.on) sendRound(); nextBanner(); }
+      else setPhase(ROUND.n, 'calm', [], ROUND.seed, el, [k]);
+      ROUND.next = [k]; if (NET.on) sendRound();
     };
     L.appendChild(b);
   }
@@ -132,7 +136,7 @@ function frame(now) {
     while (acc >= H) {
       acc -= H;
       stepBody(WIND.dir.x * windPush(body), WIND.dir.z * windPush(body));
-      stepProps();
+      stepProps(); stepPulleys();   // (see pulley.js)
       if (ME.alive) { stepGrip(); stepPunch(); stepKick(); }
       stepFighters();
       stepZombies();   // (see zombies.js)
@@ -150,7 +154,7 @@ function frame(now) {
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = (frame.n = (frame.n || 0) + 1) % 2 === 0;
     poseRig(body.pos);
-    drawFighters(); drawZombies();
+    drawFighters(); drawZombies(); updateGhosts(dt);   // (see ghost.js)
     drawProps(dt);
     if (ME.alive) updateCamera(dt); else spectateCamera(dt);
     updateFX(dt);

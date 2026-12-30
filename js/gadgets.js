@@ -50,6 +50,8 @@ function gadgetMesh(K) {
     add(new THREE.BoxGeometry(0.7, 0.2, 0.7), 0x3a7fd0, 0, -0.125, 0);
     add(new THREE.BoxGeometry(0.62, 0.06, 0.6), 0x5aa0ee, 0, 0.0, -0.02, 0.015);   // (the cushion)
     add(new THREE.BoxGeometry(0.7, 0.42, 0.1), 0x3a7fd0, 0, 0.0, 0.3);              // (the back)
+  } else if (K.gadget === 'pulley') {
+    const w = add(new THREE.CylinderGeometry(0.35, 0.35, 0.44, 18), 0x525a66); w.rotation.x = Math.PI / 2;
   } else if (K.gadget === 'lighter') {
     add(new THREE.BoxGeometry(0.6, 0.5, 0.15), 0x9a9ca2, 0, -0.15, 0);
     add(new THREE.BoxGeometry(0.6, 0.3, 0.15), 0xb0b2b8, 0, 0.255, 0, 0.02);
@@ -260,6 +262,7 @@ function explode(pr, at, mine) {
   vanish(pr);
   const R = BOMB_R, s = 1.2;
   fxExplosion(at, s); zombieBlast(at, R);
+  if (SNOW.on && at.y < terrainH(at.x, at.z) + SNOW.depth * 2 + 2) { stampSnow(at.x, at.z, R * 0.7, 1); fxDust(at, 2); }   // (a blast blows the snow away: see blizzard.js)
   if (waterH(at.x, at.z) > at.y - 0.5) fxSplash(at, 4);
   const d = hip().distanceTo(at);
   FX.shake = Math.max(FX.shake, clamp(1 - d / 35, 0, 1) * 0.9);
@@ -292,7 +295,7 @@ function vanish(pr) {
 
 // ---------------------------------------------------------------- every frame
 function updateGadgets(dt) {
-  updateBoxes(dt); updateLighters(dt);
+  updateBoxes(dt); updateLighters(dt); updatePulleys();
   for (const pr of props) {
     const G = pr.scrap && pr.scrap.gadget;
     if (!G || pr.gone) continue;
@@ -423,21 +426,63 @@ function setLighter(pr, s) {
   if (s === 2) { sfx('click'); sfx('fuse', pr.c); }
   if (s === 0) sfx('click');
 }
+// (the lid, by hand: reach for the top of the lighter and your hand takes hold of the lid's edge. It only
+// opens if the lighter's held still: welded down, or a friend holding it (online). Loose, pulling the lid just
+// drags the whole lighter along. Held still, the lid follows your hand round its hinge: pull it all the way
+// open and it clicks open; push it back down and it snaps shut (and its flame goes out). Let go half way and it
+// falls back to where it was)
+const _lh = V3(), _lt2 = V3(), _ld = V3();
+function lidHinge(pr, out) { const hi = pr.mesh.userData.hinge; return out.copy(pr.c).addScaledVector(pr.ax, hi.x).addScaledVector(pr.ay, hi.y); }
+function lidTip(pr, out) {
+  const tp = pr.mesh.userData.tip, a = pr.lidA || 0, c = Math.cos(a), s = Math.sin(a);
+  return lidHinge(pr, out).addScaledVector(pr.ax, tp.x * c - tp.y * s).addScaledVector(pr.ay, tp.x * s + tp.y * c);
+}
+// held still: welded down, or someone else holding it (their computer moving it: see net.js)
+const lighterSteady = pr => pr.nailed || (pr.netT > 0 && pr.lastBy && pr.lastBy !== playerBody);
+function lidGrab(h, pr, hand) {
+  if (pr.gone || !pr.mesh.userData.tip) return false;
+  if (lidTip(pr, _lh).distanceTo(hand) > 0.95) return false;   // (not by the lid's edge: you pick it up instead)
+  h.pr = pr; h.lid = true; h.l.set(0, 0, 0); wake(pr);
+  return true;
+}
+function pullLid(h, pr, hand, gap) {
+  if (gap > 1.3) { releaseHand(h); return; }
+  if (!lighterSteady(pr)) {
+    // (loose: you just drag it about by its lid)
+    if (!pr.nailed) { lidTip(pr, _lt2); _ld.subVectors(hand, _lt2).multiplyScalar(0.3); if (_ld.length() > 0.05) _ld.setLength(0.05); for (const p of pr.pts) p.add(_ld); pr.sleep = false; }
+    if (!P.hint) P.hint = 'it slides about: weld it down, or get a friend to hold it';
+    return;
+  }
+  // (the angle round the hinge where your hand is, against where the lid's edge is when it's shut)
+  lidHinge(pr, _lh); _lt2.subVectors(hand, _lh);
+  const tp = pr.mesh.userData.tip, at = Math.atan2(_lt2.dot(pr.ay), _lt2.dot(pr.ax)), shut = Math.atan2(tp.y, tp.x);
+  let a = at - shut; if (a < -Math.PI) a += Math.PI * 2;
+  const was = pr.lidA || 0;
+  pr.lidA = clamp(was + clamp(a - was, -0.12, 0.12), 0, 1.95);
+  // (and easier: shut, any pull on it at all opens it a bit more, whichever way your hand goes: the user's call)
+  if (!pr.lt) { const pull = lidTip(pr, _ld).distanceTo(hand); if (pull > 0.1) pr.lidA = Math.min(1.95, Math.max(pr.lidA, was + Math.min(0.09, pull * 0.3))); }
+  if (!pr.lt && pr.lidA > 1.25) { pr.lidA = 1.95; releaseHand(h); trigger(pr, true, true, { lt: 1 }); return; }   // (all the way open: it clicks open)
+  if (pr.lt && pr.lidA < 0.25) { pr.lidA = 0; releaseHand(h); trigger(pr, true, true, { lt: 0 }); return; }      // (pushed shut: snap, and it's out)
+  // (your hand stays on the lid's edge)
+  lidTip(pr, _lt2); hand.lerp(_lt2, 0.25);
+}
 const _lf = V3();
 const lighterFlame = pr => _lf.copy(pr.c).addScaledVector(pr.ay, pr.h.y + 0.07);
 function updateLighters(dt) {
   for (const pr of props) {
     if (pr.gadget !== 'lighter' || pr.gone) continue;
     const lid = pr.mesh.userData.lid;
-    if (lid) lid.rotation.z += ((pr.lt ? 1.95 : 0) - lid.rotation.z) * (1 - Math.exp(-14 * dt));
+    const onLid = hands.some(h => h.lid && h.pr === pr);
+    if (!onLid) pr.lidA = pr.lt ? 1.95 - (1.95 - (pr.lidA || 0)) * Math.exp(-14 * dt) : (pr.lidA || 0) * Math.exp(-14 * dt);   // (let go half way: it falls back)
+    if (lid) lid.rotation.z = pr.lidA || 0;
     if (pr.lt !== 2) continue;
-    if (pr.ay.y < 0.3 || pr.c.y < waterH(pr.c.x, pr.c.z)) { pr.lt = 1; fxPart('puff', lighterFlame(pr), { life: 0.5, s0: 0.15, s1: 0.4, vel: V3(0, 1, 0), color: 0xcccccc }); continue; }   // (tipped over, or in water: out)
+    if (pr.ay.y < -0.15 || pr.c.y < waterH(pr.c.x, pr.c.z)) { pr.lt = 1; fxPart('puff', lighterFlame(pr), { life: 0.5, s0: 0.15, s1: 0.4, vel: V3(0, 1, 0), color: 0xcccccc }); continue; }   // (upside down, or in water: out. Tipped right over on its side it stays lit, to reach wood with)
     const f = lighterFlame(pr);
-    if (Math.random() < dt * 30) fxPart('fire', f.clone().add(V3(rand(-0.02, 0.02), 0.02, rand(-0.02, 0.02))), { life: rand(0.2, 0.35), s0: rand(0.2, 0.3), s1: 0.04, fade: true, vel: V3(0, rand(0.8, 1.4), 0), spin: 0, color: 0xffd040, c1: 0xff6a00 });
-    if (SNOW.on && (pr.lightT = (pr.lightT || 0) - dt) < 0) {   // (it lights things in a blizzard: otherwise nothing burns, the user's call)
+    if (Math.random() < dt * 30) fxPart('fire', f.clone().add(V3(rand(-0.02, 0.02), 0.02, rand(-0.02, 0.02))), { life: rand(0.2, 0.35), s0: rand(0.4, 0.6), s1: 0.08, fade: true, vel: V3(0, rand(1.2, 2), 0), spin: 0, color: 0xffd040, c1: 0xff6a00 });
+    if ((pr.lightT = (pr.lightT || 0) - dt) < 0) {   // (its flame lights wood and trees it touches)
       pr.lightT = 0.2;
-      for (const o of props) if (woody(o) && !(o.fire > 0) && Math.abs(o.c.x - f.x) < o.rad + 0.5 && Math.abs(o.c.z - f.z) < o.rad + 0.5 && obbContact(o, f, 0.22) > 0) ignite(o);
-      for (const T of TREES) if (!T.fire && !T.burnt && Math.hypot(T.x - f.x, T.z - f.z) < (T.r || 1) * 0.8 && f.y > T.y0 && f.y < T.top) ignite(T);
+      for (const o of props) if (woody(o) && !(o.fire > 0) && Math.abs(o.c.x - f.x) < o.rad + 1 && Math.abs(o.c.z - f.z) < o.rad + 1 && obbContact(o, f, 0.9) > 0) ignite(o);   // (a big flame: it reaches nearly a metre)
+      for (const T of TREES) if (!T.fire && !T.burnt && Math.hypot(T.x - f.x, T.z - f.z) < (T.r || 1) * 0.8 + 0.6 && f.y > T.y0 - 1 && f.y < T.top) ignite(T);
     }
   }
 }

@@ -35,25 +35,24 @@ DISASTERS.acid = {
   },
 };
 
-// ---------------------------------------------------------------- NUKE (rare: see pickDisasters in rounds.js)
-// A siren, and a bomb drops out of the sky onto the island. When it lands: a blinding flash, a fireball, a
-// mushroom cloud, and a shockwave that rolls out across the whole island, flinging everything. Close in, out in
-// the open, it's the end of you; further off it hurts and throws you; behind something solid, it's much less.
-// It leaves its landing spot glowing and burning hot for the rest of the round.
+// ---------------------------------------------------------------- GIANT METEOR (called nuke in the code; rare: see
+// pickDisasters in rounds.js). A roar from the sky, and a huge burning rock comes down on the island. When it
+// lands: a blinding flash, a fireball, a plume of dust, and a shockwave that rolls out across the whole island,
+// flinging everything a long way. Out in the open it's the throw that gets you; behind a wall you've built
+// you're only knocked down; walls and a roof, and you're safe. (A rock won't do: only what you build.) It
+// leaves a red-hot crater for the rest of the round.
 DISASTERS.nuke = {
-  name: 'NUKE', dur: 34, rare: 0.75,
-  prep: 'A NUKE: a huge bomb. The blast throws everything a long way. Hide in a strong base: walls round you (and a roof) and it can\'t throw you.',
+  name: 'GIANT METEOR', dur: 34, rare: 0.75,   // (it was a nuke: the user's call, a giant meteor instead)
+  prep: 'A GIANT METEOR: the blast throws everything a long way. Hide in a strong base you\'ve built: walls round you (and a roof) and it can\'t throw you. A rock won\'t save you.',
   make(r) {
     const [gx, gz] = spotWith(r, -6), GZ = V3(gx, terrainH(gx, gz), gz), T0 = 13, WAVE = 38, REACH = 75;
-    // the bomb: an original cartoon bomb, fat and finned, yellow and black, falling nose first
-    const bomb = new THREE.Group(), bm = (c) => toonM({ color: col(c) });
-    const add = (geo, c, y, th = 0.08) => { const m = outline(new THREE.Mesh(geo, bm(c)), th); m.position.y = y; bomb.add(m); return m; };
-    add(new THREE.CylinderGeometry(1.1, 1.1, 3.2, 20), 0xf2c83a, 0);
-    add(new THREE.CylinderGeometry(1.13, 1.13, 0.4, 20), 0x2a2a30, 0.6, 0.04);
-    add(new THREE.CylinderGeometry(1.13, 1.13, 0.4, 20), 0x2a2a30, -0.6, 0.04);
-    add(new THREE.SphereGeometry(1.1, 20, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), 0xf2c83a, -1.6);   // (its nose, down)
-    add(new THREE.CylinderGeometry(0.6, 1.1, 0.9, 20), 0x6a6a72, 2.05);
-    for (let i = 0; i < 4; i++) { const f = add(new THREE.BoxGeometry(0.12, 1.5, 1.3), 0x2a2a30, 2.4, 0.04); f.rotation.y = i * Math.PI / 2; f.position.x = Math.sin(i * Math.PI / 2) * 0.9; f.position.z = Math.cos(i * Math.PI / 2) * 0.9; f.rotation.y += Math.PI / 2; }
+    // the meteor: a huge lumpy rock, glowing hot, coming down at a slant with a trail of fire
+    const bomb = new THREE.Group();
+    const rockG = new THREE.IcosahedronGeometry(2.6, 2), rp = rockG.attributes.position;
+    for (let i = 0; i < rp.count; i++) { const v = V3(rp.getX(i), rp.getY(i), rp.getZ(i)), n = 1 + 0.22 * Math.sin(v.x * 2.1 + 1) * Math.sin(v.y * 1.7 + 2) * Math.sin(v.z * 2.4); v.multiplyScalar(n); rp.setXYZ(i, v.x, v.y, v.z); }
+    rockG.computeVertexNormals();
+    const rock = outline(new THREE.Mesh(rockG, toonM({ color: col(0x5a4a44), emissive: col(0xff5a10), emissiveIntensity: 0.9 })), 0.12); bomb.add(rock);
+    const halo = new THREE.Mesh(new THREE.IcosahedronGeometry(3.4, 2), new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.35, depthWrite: false, fog: false })); bomb.add(halo);
     bomb.scale.setScalar(1.7);   // (big: you can see it coming from anywhere)
     scene.add(bomb); bomb.visible = false;
     // (the fireball: a ball of fire swelling up out of the ground, then burning out)
@@ -77,7 +76,7 @@ DISASTERS.nuke = {
     wave.position.copy(GZ).add(V3(0, 0.4, 0)); wave.visible = false; scene.add(wave);
     const scorch = new THREE.Mesh(new THREE.CircleGeometry(9, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x2a2418, transparent: true, opacity: 0.85, depthWrite: false }));
     scorch.position.copy(GZ).add(V3(0, 0.06, 0)); scorch.visible = false; scene.add(scorch);
-    const glow = new THREE.Mesh(new THREE.CircleGeometry(4, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x9aff4a, transparent: true, opacity: 0.6, depthWrite: false }));
+    const glow = new THREE.Mesh(new THREE.CircleGeometry(4, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff7a2a, transparent: true, opacity: 0.6, depthWrite: false }));
     glow.position.copy(GZ).add(V3(0, 0.08, 0)); glow.visible = false; scene.add(glow);
     const flash = document.createElement('div'); flash.style.cssText = 'position:fixed;inset:0;background:#fffbe8;pointer-events:none;opacity:0;z-index:7;transition:none';
     document.body.appendChild(flash);
@@ -86,31 +85,32 @@ DISASTERS.nuke = {
     return {
       update(t, dt) {
         // (the siren: a rising, falling wail)
-        if (t < T0 && (sirenT -= dt) < 0) { sirenT = 1.8; sfx('siren'); }
+        if (t < T0 && (sirenT -= dt) < 0) { sirenT = 1.4; sfx('roar', hip().clone().add(V3(0, 30, 0)), 0.3 + 0.7 * clamp(t / T0, 0, 1)); }   // (a roar from the sky, louder as it comes)
         if (t < T0) {
           // the bomb, falling: you can see it coming, and where (its shadow grows on the ground)
           const k = clamp((t - (T0 - 6)) / 6, 0, 1);
           bomb.visible = k > 0;
           if (k > 0) {
             bomb.position.lerpVectors(from, GZ, k * k); bomb.position.y += 2.5;
-            bomb.lookAt(bomb.position.clone().add(V3().subVectors(GZ, from).normalize())); bomb.rotateX(-Math.PI / 2);
-            if (Math.random() < dt * 30) fxPart('smoke', bomb.position, { life: 1.5, s0: 0.8, s1: 2.5, vel: V3(0, 0.5, 0), drag: 1, spin: 0, color: 0xe0e0e0, c1: 0xb8b8b8, fade: true });
+            bomb.rotation.x += dt * 0.7; bomb.rotation.z += dt * 0.4;   // (tumbling)
+            if (Math.random() < dt * 40) fxPart('fire', bomb.position.clone().add(V3(rand(-2, 2), rand(-2, 2), rand(-2, 2))), { life: rand(0.6, 1), s0: rand(2, 3.5), s1: 0.5, fade: true, vel: V3(rand(-1, 1), rand(-1, 1), rand(-1, 1)), spin: 0, color: 0xffd040, c1: 0xff4a00 });
+            if (Math.random() < dt * 30) fxPart('smoke', bomb.position, { life: 2.5, s0: 2, s1: 5, vel: V3(0, 0.5, 0), drag: 1, spin: 0, color: 0x6a5a50, c1: 0x9a8a80, fade: true });
           }
           return;
         }
         const tb = t - T0;
         if (!boomed) {
           boomed = true; bomb.visible = false;
-          flash.style.opacity = '1'; LIGHT.flash = 4;
+          // (the same blast as a meteor in the shower, only far bigger: the user's call)
+          LIGHT.flash = 2.5;
           FX.shake = Math.max(FX.shake, 2);
-          for (let i = 0; i < 16; i++) setTimeout(() => fxExplosion(GZ.clone().add(V3(rand(-9, 9), rand(1, 12), rand(-9, 9))), rand(3, 5)), i * 70);
-          fire.visible = fire2.visible = true;
-          // (the ground at ground zero thrown up: chunks of earth and rock flying out everywhere)
-          for (let i = 0; i < 70; i++) fxPart('chunk', GZ.clone().add(V3(rand(-3, 3), 1, rand(-3, 3))), { life: rand(1.5, 3), vel: V3(rand(-1, 1), rand(0.8, 2.2), rand(-1, 1)).multiplyScalar(rand(10, 26)), grav: 18, s0: rand(0.6, 1.4), s1: 0.3, color: i % 3 ? 0x6a5040 : 0x8a8a92 });
+          fxExplosion(GZ.clone().setY(GZ.y + 0.5), 4.5);
+          fxShards(GZ.clone().setY(GZ.y + 0.5), 5, V3(-0.4, 2, 0.2).normalize());
+          if (waterH(GZ.x, GZ.z) > GZ.y - 0.5) fxSplash(GZ, 14);
           for (const pr of props) if (!pr.gone && pr.scrap && !pr.scrap.metal && pr.c.distanceTo(GZ) < 22) ignite(pr);   // (wood close in: on fire)
           sfx('boom', hip(), 2.5); setTimeout(() => sfx('boom', hip(), 2), 200); setTimeout(() => sfx('boom', hip(), 1.6), 450); setTimeout(() => sfx('thunder', hip(), 4), 120); setTimeout(() => sfx('rumble', hip(), 1), 600);
           zombieBlast(GZ, 40);
-          cloud.visible = wave.visible = scorch.visible = glow.visible = true;
+          scorch.visible = true;   // (a crater left behind)
           for (const pr of props) if (pr.gadget === 'bomb' && !pr.gone && pr.c.distanceTo(GZ) < 30) ignite(pr);
           for (const pr of props) if (pr.gadget === 'balloon' && !pr.gone && pr.c.distanceTo(GZ) < 50) popBalloon(pr, false);
         }
@@ -122,18 +122,15 @@ DISASTERS.nuke = {
           fireM.opacity = fo; fire2M.opacity = 0.7 * fo; fireM.color.setHex(tb < 0.6 ? 0xfff6d0 : 0xffd060);
           if (fo <= 0) fire.visible = fire2.visible = false;
         }
-        const g = ease(0, 9, tb), H = 8 + 54 * g, cs = 6 + 21 * g;   // (huge: it towers over the whole island)
+        const g = ease(0, 9, tb), H = 6 + 30 * g, cs = 6 + 18 * g;   // (a great plume of dust and rock thrown up)
         stem.scale.set(0.6 + 0.6 * g, H, 0.6 + 0.6 * g); stem.position.y = H / 2;
         for (const C of capB) { const a = C.a + tb * 0.15; C.b.position.set(Math.cos(a) * cs * C.d, H + C.y * cs * 0.6 + Math.sin(tb * 0.8 + C.a * 3) * 0.6, Math.sin(a) * cs * C.d); C.b.scale.setScalar(cs * C.s * (1 + 0.06 * Math.sin(tb * 1.3 + C.a * 5))); }
         for (const m of hot) m.emissiveIntensity = Math.max(0.1, 1 - tb / 8);
-        if (tb < 6 && Math.random() < dt * 30) fxPart('smoke', GZ.clone().add(V3(rand(-7, 7), rand(0, 3), rand(-7, 7))), { life: rand(2, 3), s0: rand(2, 4), s1: rand(6, 10), vel: V3(rand(-4, 4), rand(1, 3), rand(-4, 4)), drag: 0.5, spin: 0, color: 0x8a7a6a, c1: 0xb0a698, fade: true });
         // the shockwave, rolling out
         const rw = tb * WAVE;
         // (more explosions going off along the front of the shockwave as it rolls out)
-        if (rw < REACH && Math.random() < dt * 14) { const a = rand(0, 6.28), x = GZ.x + Math.cos(a) * rw, z = GZ.z + Math.sin(a) * rw; if (onIsland(x, z)) { fxExplosion(V3(x, terrainH(x, z) + 0.8, z), rand(1.2, 2.2) * (1 - rw / REACH * 0.6)); if (Math.random() < 0.3) sfx('boom', V3(x, 0, z), 0.8); } }
         if (rw < REACH + 10) {
           wave.scale.setScalar(Math.max(0.1, rw)); wave.material.opacity = 0.85 * (1 - rw / (REACH + 10));
-          if (Math.random() < dt * 60) { const a = rand(0, 6.28), x = GZ.x + Math.cos(a) * rw, z = GZ.z + Math.sin(a) * rw; if (onIsland(x, z)) fxPart('smoke', V3(x, terrainH(x, z) + 0.5, z), { life: 1, s0: 1.2, s1: 3, vel: V3(Math.cos(a) * 8, 2, Math.sin(a) * 8), drag: 1.5, spin: 0, color: 0xc8b8a0, c1: 0xe0d8cc, fade: true }); }
         } else wave.visible = false;
         // (it reaches you)
         if (!hitMe && ME.alive) {
@@ -141,13 +138,14 @@ DISASTERS.nuke = {
           if (d < rw) {
             hitMe = true;
             if (d < REACH) {
-              const k = 1 - d / REACH, wall = firstInWay(GZ.clone().setY(GZ.y + 1.5), hip()), cover = wall && roofOver(body.pos[0]) ? 0 : wall ? 0.3 : 1;   // (in a bunker: safe. Just behind a wall: hurt, knocked down)
+              const k = 1 - d / REACH, wall = firstInWay(GZ.clone().setY(GZ.y + 1.5), hip(), false),   // (only what you've built: a rock won't save you, the user's call)
+                 cover = wall && roofOver(body.pos[0]) ? 0 : wall ? 0.3 : 1;   // (in a bunker: safe. Just behind a wall: hurt, knocked down)
               const out = V3(hip().x - GZ.x, 0, hip().z - GZ.z); if (out.lengthSq() < 1e-4) out.set(1, 0, 0); out.normalize();
               FX.shake = Math.max(FX.shake, 0.6 + 1 * k);
               if (cover === 1) { P.seat = null; fling(out.multiplyScalar(18 + 40 * k).setY(10 + 18 * k), 50 * k); }
               else if (cover > 0) { P.seat = null; fling(out.multiplyScalar(5 + 8 * k).setY(4 + 4 * k), 10 * k); }   // (behind a wall: knocked off your feet, not thrown)
               if (cover === 0) banner('SAFE IN YOUR BUNKER!', 'good');
-              hurt((10 + 35 * k) * cover, 'the nuke');   // (at most 45: it's the knockback that gets you)
+              hurt((10 + 35 * k) * cover, 'the meteor');   // (at most 45: it's the knockback that gets you)
             }
           }
         }
@@ -162,8 +160,7 @@ DISASTERS.nuke = {
         }
         // (ground zero: still glowing, and it burns you to stand on it)
         glow.material.opacity = 0.45 + 0.15 * Math.sin(t * 3);
-        if (ME.alive && (burnT -= dt) < 0 && Math.hypot(hip().x - GZ.x, hip().z - GZ.z) < 6) { burnT = 0.25; hurt(4, 'the nuke'); }
-        if (Math.random() < dt * 3) fxPart('ember', GZ.clone().add(V3(rand(-3, 3), 0.3, rand(-3, 3))), { life: 1.2, vel: V3(0, rand(1, 2), 0), grav: -1, s0: 0.3, s1: 0.1, color: 0xb8ff6a });
+
       },
       end() { for (const o of [bomb, cloud, wave, scorch, glow, fire, fire2]) scene.remove(o); flash.remove(); },
     };
@@ -204,14 +201,15 @@ const LAVA_FS = `
     vec2 uv = vec2(along - time * 1.6, across) * 0.2;
     float n = vn(uv) * 0.6 + vn(uv * 2.3 + 7.0) * 0.4;
     float crack = 1.0 - smoothstep(0.015, 0.05, abs(n - 0.5));
-    vec3 crust = vec3(0.3, 0.05, 0.02), hot = vec3(1.0, 0.3, 0.0), white = vec3(1.0, 0.78, 0.15);
+    vec3 crust = vec3(0.55, 0.1, 0.02), hot = vec3(1.0, 0.45, 0.04), white = vec3(1.0, 0.95, 0.55);   // (glowing more: the user's call)
     vec3 c = mix(crust, hot, smoothstep(0.42, 0.62, n));
-    c = mix(c, white, crack * 0.9);
+    c = mix(c, white, crack);
+    c += vec3(0.25, 0.08, 0.0) * smoothstep(0.5, 0.7, n);   // (the hottest patches burn brighter still)
     float edge = max(river ? 1.0 - smoothstep(0.0, 3.5, front + wob - along) : 0.0, shore ? 1.0 - smoothstep(0.0, 3.0, inward + wob * 0.5 - vEdge) : 0.0);
     c = mix(c, white, edge * 0.5);   // (its front glows brightest)
-    c *= 1.0 + 0.15 * sin(time * 2.5 + n * 9.0);   // (glowing, throbbing)
+    c *= 1.05 + 0.2 * sin(time * 2.5 + n * 9.0);   // (glowing, throbbing)
     c = mix(c, mix(vec3(0.13, 0.12, 0.12), vec3(0.5, 0.12, 0.04), crack * 0.6), cool);   // (cooled: black rock, a few cracks still glowing)
-    gl_FragColor = vec4(mix(c, fogColor, smoothstep(fogNear, fogFar, vFog) * 0.5 * (0.4 + cool)), 1.0);   // (it glows through the haze)
+    gl_FragColor = vec4(mix(c, fogColor, smoothstep(fogNear, fogFar, vFog) * 0.3 * (0.3 + cool)), 1.0);   // (it glows through the haze)
   }`;
 const LAVA_GLOW = col(0xff6a1a);
 DISASTERS.lava = {
@@ -246,11 +244,11 @@ DISASTERS.lava = {
         U.cool.value = ease(37, 42, t);
         // (the sky goes dark with smoke, and everything's lit up orange from below by the glow)
         const glowK = ease(0, 6, t) * (1 - U.cool.value);
-        LIGHT.want = 0.6 * glowK; HEMI.groundColor.copy(hemiGround).lerp(LAVA_GLOW, glowK * 0.9);
+        LIGHT.want = 0.6 * glowK; HEMI.groundColor.copy(hemiGround).lerp(LAVA_GLOW, glowK);
         FX.shake = Math.max(FX.shake, t < 34 ? 0.03 : 0);
         if ((rumbleT -= dt) < 0) { rumbleT = 1.4; sfx('rumble', 0.5); }
         // (it lights up the island near you)
-        const h = hip(); lava.position.set(h.x, lvl + 1.5, h.z); lava.intensity = 2.8 * glowK; lava.distance = 40;
+        const h = hip(); lava.position.set(h.x, lvl + 1.5, h.z); lava.intensity = 4.5 * glowK; lava.distance = 50;
         // (bubbling, spitting)
         if (U.cool.value < 0.8 && (fireT -= dt) < 0) {
           fireT = 0.02;

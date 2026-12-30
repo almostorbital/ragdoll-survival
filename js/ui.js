@@ -88,11 +88,21 @@ function updateUI(dt) {
   const el = $('countdown'), n = ph === 'calm' && left <= 3.5 && left > 0 ? String(Math.ceil(left)) : '';
   if (el.textContent !== n) { el.textContent = n; el.className = 'num'; if (n) { bump(el, 'num'); sfx('tick'); } }
 
+  // ready? (how many have said so: top left, while you're building)
+  $('readyBtn').style.display = ph === 'calm' ? 'block' : 'none';
+  if (ph === 'calm') {
+    const all0 = everyone(), nr = all0.filter(p => p.ready).length, rb = $('readyBtn');
+    const txt = ME.ready ? `READY ✔ (${nr}/${all0.length})` : `READY? PRESS ${'V'}` + (all0.length > 1 ? ` (${nr}/${all0.length})` : '');
+    if (rb.textContent !== txt) rb.textContent = txt;
+    rb.classList.toggle('on', !!ME.ready);
+  }
+  // a lit bomb: the seconds left on its fuse, over it
+  bombTags();
   // everyone: their face, name and score, and whether they're still in
-  const all = everyone(), key = all.map(p => p.id + p.name + p.score + p.alive + p.color).join('|');
+  const all = everyone(), key = all.map(p => p.id + p.name + p.score + p.alive + p.color + p.ready).join('|');
   if (key !== UI.board) {
     UI.board = key;
-    $('players').innerHTML = all.sort((a, b) => b.score - a.score).map(p => `<div class="pl ${p.alive ? '' : 'out'} ${p.me ? 'me' : ''}">${faceHTML(p.color)}<span class="nm">${p.name}${p.me ? ' (YOU)' : ''}</span><b>${p.score}</b></div>`).join('');
+    $('players').innerHTML = all.sort((a, b) => b.score - a.score).map(p => `<div class="pl ${p.alive ? '' : 'out'} ${p.me ? 'me' : ''} ${ph === 'calm' && p.ready ? 'ready' : ''}">${faceHTML(p.color)}<span class="nm">${p.name}${p.me ? ' (YOU)' : ''}</span><b>${p.score}</b></div>`).join('');
   }
 
   // out: what got you, and who you're watching
@@ -113,6 +123,22 @@ function updateUI(dt) {
   $('help').classList.toggle('hide', UI.helpT <= 0);
 }
 
+const _bt = V3();
+function bombTags() {
+  const box = $('bombTags'), lit = props.filter(pr => pr.gadget === 'bomb' && pr.fuse > 0 && !pr.gone);
+  while (box.children.length < lit.length) box.appendChild(document.createElement('b'));
+  [...box.children].forEach((el, i) => {
+    const pr = lit[i];
+    if (!pr) { el.style.display = 'none'; return; }
+    _bt.copy(pr.c); _bt.y += pr.rad + 0.35; _bt.project(camera);
+    if (_bt.z > 1 || Math.abs(_bt.x) > 1.2 || Math.abs(_bt.y) > 1.2) { el.style.display = 'none'; return; }
+    el.style.display = '';
+    el.style.left = ((_bt.x + 1) / 2 * innerWidth).toFixed(0) + 'px'; el.style.top = ((1 - _bt.y) / 2 * innerHeight).toFixed(0) + 'px';
+    const n = String(Math.ceil(pr.fuse));
+    if (el.textContent !== n) el.textContent = n;
+    el.classList.toggle('soon', pr.fuse < 1);
+  });
+}
 // the title screen, or the pause screen
 // (every menu is the same size, MENU_W by MENU_H, all zoomed the same to fit the window: see style.css)
 const MENU_W = 600, MENU_H = 700;

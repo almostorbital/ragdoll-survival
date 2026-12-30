@@ -552,7 +552,7 @@ const holding = () => hands.find(holds);
 
 function releaseHand(h) {
   const pr = h.pr;
-  h.pr = h.solid = h.fb = null;
+  h.pr = h.solid = h.fb = null; h.lid = false;
   if (pr) { pr.held = hands.some(o => o.pr === pr); if (!pr.held) { pr.noBody = 0.25; pr.heldBy = null; pr.lastBy = playerBody; pr.grace = 1; } }   // (don't bump it straight away)
 }
 function releaseHands() { hands.forEach(releaseHand); }
@@ -574,6 +574,7 @@ function gripWorld(h, out) {
     _gd.subVectors(hand, p);
     return out.copy(p).addScaledVector(_gd, h.dist / (_gd.length() || 1));
   }
+  if (h.lid) return lidTip(h.pr, out);
   const o = h.solid || h.pr;
   if (o.type === 'ball') {
     // a ball has no "spot" to hold: the hand just stays on its surface
@@ -637,6 +638,7 @@ function stepGrip() {
     }
     // holding a prop: pull the hand and the grip spot together
     const pr = h.pr;
+    if (h.lid) { pullLid(h, pr, hand, gap); continue; }
     if (pr.type === 'box') boxFrame(pr);
     if (gap > 0.35 * S) { releaseHand(h); continue; }   // (slipped out of your hand)
     if (gap < 1e-5) continue;
@@ -653,6 +655,7 @@ function stepGrip() {
 function tryGrab(h, hand, r) {
   for (const pr of props) {
     if (pr.gone) continue;
+    if (pr.gadget === 'lighter' && lidGrab(h, pr, hand)) return;   // (a lighter's lid, by its edge: you take hold of it, to open or shut it. See gadgets.js)
     const touching = pr.type === 'box' ? obbContact(pr, hand, r) > 0 : hand.distanceTo(pr.pts[0]) < pr.r + r;
     if (!touching) continue;
     // (a nailed piece is part of what you've built: you hang on to it, like a branch)

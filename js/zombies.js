@@ -1,7 +1,8 @@
-// ZOMBIES: they climb up out of the sea, all round the island, and run at whoever's nearest. They can't climb:
-// not a plateau's cliff, not a wall, not a step much higher than a stair. So get up high, or wall yourself in.
-// But they bash at whatever's in their way, and wood soon gives (metal holds far longer). Up close they grab
-// and bite.
+// ZOMBIES: they climb up out of the sea, all round the island, and run at whoever's nearest. They can't climb a
+// plateau's cliff, but they climb what you build (the user's call): up a wall, onto a roof, up your tower,
+// slowly, so the higher you are the longer it takes (time to knock them off). Not metal, though: too slippery. They bash at it as they go, and wood soon gives (metal
+// holds far longer). They're not stupid: they spread out to come at you from all sides, go round what they're
+// stuck on, and with no one left to chase they roam about. Up close they grab and bite.
 // Each one's a real ragdoll, like you (the same body, in a sickly green): its muscles pull it along after its
 // legs. Punch or kick one and it goes flying, limp, and gets back up a moment later; the third time it stays
 // down. Blasts throw them about too. Knock one off the cliffs and it's gone.
@@ -21,7 +22,7 @@ function loadZombies() {
 }
 
 const ZOMBIES = [];   // (the ones out now)
-const _zf = V3(), _zr = V3(), _zv = V3(), _zp = V3(), _zq = V3(), _zh = V3();
+const _zf = V3(), _zr = V3(), _zv = V3(), _zp = V3(), _zq = V3(), _zh = V3(), _zw = V3(), _zn = V3();
 const Z_NAMES = ['climb', 'run', 'down', 'dead'];
 
 // a new one, climbing up over the cliff's edge at (x, z)
@@ -55,7 +56,7 @@ function zombieThink(Zm, live, t, dt) {
     B.k = 0; B.damp = 0; B.lift = 0;
     if (hm.y < waterH(hm.x, hm.z) - 0.8 && islandD(hm.x, hm.z) > 0) { fxSplash(hm.clone().setY(waterH(hm.x, hm.z)), 1.5); zombieGone(Zm); return; }   // (in the sea: gone)
     if (Zm.state === 'dead') { if (Zm.t > 5) zombieGone(Zm); return; }
-    const g = terrainH(hm.x, hm.z);
+    const g = zombieFloor(hm.x, hm.z, hm.y);
     if (Zm.t > 1.6 && hm.y < g + 0.6 && islandD(hm.x, hm.z) < -0.5) {
       Zm.state = 'run'; Zm.t = 0; B.limp = false; B.ramp = 0;
       Zm.pos.set(hm.x, g, hm.z);
@@ -63,13 +64,26 @@ function zombieThink(Zm, live, t, dt) {
     return;
   }
   if (Zm.state === 'climb' && Zm.t > 0.9) { Zm.state = 'run'; Zm.t = 0; }
-  const g = terrainH(Zm.pos.x, Zm.pos.z);
   let mx = 0, mz = 0;
   if (Zm.state === 'run') {
     let best = null, bd = 1e9;
     for (const p of live) { const d = Math.hypot(p.pos.x - Zm.pos.x, p.pos.z - Zm.pos.z); if (d < bd) { bd = d; best = p; } }
+    // (no one to chase: it roams, to somewhere new every few seconds)
+    if (!best) {
+      if (!Zm.roam || (Zm.roamT -= dt) < 0 || Math.hypot(Zm.roam.x - Zm.pos.x, Zm.roam.z - Zm.pos.z) < 1.5) {
+        const [rx, rz] = spotWith(Math.random, 2); Zm.roam = V3(rx, 0, rz); Zm.roamT = rand(4, 8);
+      }
+      best = { pos: Zm.roam }; bd = Math.hypot(Zm.roam.x - Zm.pos.x, Zm.roam.z - Zm.pos.z);
+    }
     if (best && bd > 0.5) {
-      _zv.set(best.pos.x - Zm.pos.x, 0, best.pos.z - Zm.pos.z).normalize();
+      // (where it heads: a bit to one side of you while it's a way off, each its own side, so they come at you
+      // from all round, not in a queue. And where you're going, not where you are)
+      let tx = best.pos.x, tz = best.pos.z;
+      if (best.me) { tx += P.vel.x * 0.35; tz += P.vel.z * 0.35; }
+      if (bd > 3) { const side = (hash01(Zm.i * 7 + 3) - 0.5) * 2, k = Math.min(4, bd * 0.35) * side; tx += -(best.pos.z - Zm.pos.z) / bd * k; tz += (best.pos.x - Zm.pos.x) / bd * k; }
+      _zv.set(tx - Zm.pos.x, 0, tz - Zm.pos.z).normalize();
+      // (stuck against something it can't climb or get through: it goes round, one way or the other, for a bit)
+      if (Zm.detourT > 0) { Zm.detourT -= dt; const a = Zm.detour * 1.2, c = Math.cos(a), s = Math.sin(a); _zv.set(_zv.x * c - _zv.z * s, 0, _zv.x * s + _zv.z * c); }
       const want = Math.atan2(-_zv.x, -_zv.z);
       let dy = want - Zm.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       Zm.yaw += clamp(dy, -5 * dt, 5 * dt);
@@ -79,13 +93,14 @@ function zombieThink(Zm, live, t, dt) {
       Zm.phase += dt * (6 + sp * 1.4);
     }
   }
-  const step = (nx, nz) => terrainH(nx, nz) - g <= 0.35 && islandD(nx, nz) < -0.6;   // (no cliffs, no steps, and it won't run off the edge)
+  const was = _zw.copy(Zm.pos);
+  const y0 = Zm.pos.y, step = (nx, nz) => terrainH(nx, nz) - y0 <= 0.35 && islandD(nx, nz) < -0.6;   // (no cliffs, no steps, and it won't run off the edge)
   if (step(Zm.pos.x + mx, Zm.pos.z + mz)) { Zm.pos.x += mx; Zm.pos.z += mz; }
   else if (step(Zm.pos.x + mx, Zm.pos.z)) Zm.pos.x += mx;
   else if (step(Zm.pos.x, Zm.pos.z + mz)) Zm.pos.z += mz;
   outOfCliffs(Zm.pos, 0.3 * S);   // (not into a plateau's wall either: see world.js)
   // what's built, and the rocks: it can't go through them. Pushing at what's built, it bashes it
-  let bashing = null;
+  let bashing = null, climb = null;
   for (const s of props) {
     if (s.gone || s.held || !(s.nailed || s.group || s.sleep)) continue;
     if (Math.abs(s.c.x - Zm.pos.x) > s.rad + 0.5 || Math.abs(s.c.z - Zm.pos.z) > s.rad + 0.5) continue;
@@ -93,24 +108,47 @@ function zombieThink(Zm, live, t, dt) {
       _zp.set(Zm.pos.x, Zm.pos.y + hy * S, Zm.pos.z);
       const d = obbContact(s, _zp, 0.3);
       if (d <= 0 || Math.abs(CN.y) > 0.8) continue;
-      Zm.pos.addScaledVector(_zq.set(CN.x, 0, CN.z).normalize(), d);
+      Zm.pos.addScaledVector(_zn.set(CN.x, 0, CN.z).normalize(), d);
       if (s.nailed || s.group) bashing = s;
+      if (!s.group && Zm.state === 'run' && !(s.scrap && s.scrap.metal)) climb = s;   // (something it can get up: it climbs it. Not metal: too slippery)
     }
   }
   for (const s of solids) {
     if (Math.abs(s.c.x - Zm.pos.x) > s.rad + 0.5 || Math.abs(s.c.z - Zm.pos.z) > s.rad + 0.5) continue;
     _zp.set(Zm.pos.x, Zm.pos.y + 0.6 * S, Zm.pos.z);
     const d = obbContact(s, _zp, 0.3);
-    if (d > 0 && Math.abs(CN.y) < 0.8) Zm.pos.addScaledVector(_zq.set(CN.x, 0, CN.z).normalize(), d);
+    if (d > 0 && Math.abs(CN.y) < 0.8) Zm.pos.addScaledVector(_zn.set(CN.x, 0, CN.z).normalize(), d);
   }
   Zm.bash = !!bashing;
-  if (bashing && (Zm.bashT -= dt) < 0) { Zm.bashT = 0.7; batter(bashing, 14, null); sfx('thing', 'rock', bashing.c, false); }
-  Zm.pos.y = terrainH(Zm.pos.x, Zm.pos.z);
+  if (bashing && (Zm.bashT -= dt) < 0) { Zm.bashT = climb ? 1.2 : 0.7; batter(bashing, 14, null); sfx('thing', 'rock', bashing.c, false); }
+  // up and down: climbing what it's up against (up to its top, then on over it), standing on top of what's
+  // built, or falling off it
+  const top = climb ? climb.c.y + halfUp(climb) : 0;
+  Zm.climbing = !!climb && top > Zm.pos.y + 0.3;
+  if (Zm.climbing) Zm.pos.y = Math.min(top + 0.05, Zm.pos.y + 0.85 * dt);
+  else Zm.pos.y = Math.max(zombieFloor(Zm.pos.x, Zm.pos.z, Zm.pos.y), Zm.pos.y - 7 * dt);
+  // (not getting anywhere, and not climbing: it'll try going round)
+  Zm.stuckT = (mx || mz) && !Zm.climbing && Math.hypot(Zm.pos.x - was.x, Zm.pos.z - was.z) < Math.hypot(mx, mz) * 0.3 ? (Zm.stuckT || 0) + dt : 0;
+  if (Zm.stuckT > 0.5 && !(Zm.detourT > 0)) { Zm.detour = Math.random() < 0.5 ? -1 : 1; Zm.detourT = rand(0.8, 1.6); Zm.stuckT = 0; }
   // (its body's been shoved well away from where its legs are going: it falls over)
   if (Math.hypot(hm.x - Zm.pos.x, hm.z - Zm.pos.z) > 0.8 * S && B.ramp > 0.9) zombieDown(Zm, null);
   zombieGoal(Zm, dt);
 }
 
+// the highest thing it can stand on at (x, z), no higher than a step up from y: the ground, or the top of
+// something built (or lying there)
+function zombieFloor(x, z, y) {
+  let f = terrainH(x, z);
+  for (const s of props) {
+    if (s.gone || s.held || s.group || !(s.nailed || s.sleep)) continue;
+    if (Math.abs(s.c.x - x) > s.rad + 0.3 || Math.abs(s.c.z - z) > s.rad + 0.3) continue;
+    const top = s.c.y + halfUp(s);
+    if (top <= f || top > y + 0.4) continue;
+    _zp.set(x, top - 0.04, z);
+    if (obbContact(s, _zp, 0.18) > 0) f = top;
+  }
+  return f;
+}
 // where its muscles pull its body to: running, bent forward, arms reaching out in front
 function zombieGoal(Zm, dt) {
   const G0 = Zm.goal, B = Zm.B, base = _zp.copy(Zm.pos);
@@ -130,7 +168,7 @@ function zombieGoal(Zm, dt) {
   const flail = Zm.bash ? Math.sin(performance.now() * 0.014) * 0.15 * S : 0;
   for (let i = 0; i < 2; i++) {
     const sh = G0[1 + i], side = i ? 1 : -1, wob = Math.sin(Zm.phase * 0.5 + i * 2) * 0.05 * S;
-    if (Zm.state === 'climb') {
+    if (Zm.state === 'climb' || Zm.climbing) {
       G0[3 + i].copy(sh).addScaledVector(_zr, side * 0.08 * S).y += 0.26 * S;
       G0[5 + i].copy(sh).addScaledVector(_zr, side * 0.1 * S).addScaledVector(_zf, 0.15 * S).y += 0.5 * S;
     } else {

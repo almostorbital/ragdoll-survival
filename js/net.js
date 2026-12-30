@@ -215,8 +215,11 @@ function netMessage(m) {
   else if (m.t === 'smash') { const pr = props[m.i]; if (pr && !pr.gone) smashProp(pr, false); }
   else if (m.t === 'unnail') netUnnail(m);
   else if (m.t === 'trig') netTrig(m);
+  else if (m.t === 'ghost') netGhost(p, m);
+  else if (m.t === 'ready') p.ready = !!m.on;
   else if (m.t === 'fuse') netFuse(m);
   else if (m.t === 'boom') netBoom(m);
+  else if (m.t === 'hook') netHook(m);
   else if (m.t === 'putout') { const pr = props[m.i]; if (pr && (pr.fire > 0 || pr.lt === 2)) fireOut(pr); }   // (the wind blew a fire out: see blizzard.js)
   else if (m.t === 'zom') { if (ROUND.D.some(D => D.kind === 'zombies')) netZombies(m); }
   else if (m.t === 'zpunch') netZombiePunch(m);

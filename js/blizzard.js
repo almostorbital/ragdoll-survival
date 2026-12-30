@@ -33,9 +33,14 @@ function buildSnowSheet() {
   const src = lg.attributes.position, idx = lg.index.array, xs = [], ids = [], mid = new Map();
   for (let i = 0; i < src.count; i++) xs.push(src.getX(i), src.getZ(i));
   const half = (a, b) => { const key = a < b ? a * 1e6 + b : b * 1e6 + a; let m = mid.get(key); if (m === undefined) { m = xs.length / 2; xs.push((xs[a * 2] + xs[b * 2]) / 2, (xs[a * 2 + 1] + xs[b * 2 + 1]) / 2); mid.set(key, m); } return m; };
-  for (let t = 0; t < idx.length; t += 3) {
-    const a = idx[t], b = idx[t + 1], c = idx[t + 2], ab = half(a, b), bc = half(b, c), ca = half(c, a);
-    ids.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
+  let tri = Array.from(idx);
+  for (let pass = 0; pass < 2; pass++) {   // (cut in four, twice: fine enough for a footprint to dent it)
+    ids.length = 0;
+    for (let t = 0; t < tri.length; t += 3) {
+      const a = tri[t], b = tri[t + 1], c = tri[t + 2], ab = half(a, b), bc = half(b, c), ca = half(c, a);
+      ids.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
+    }
+    tri = ids.slice();
   }
   const pos = new Float32Array(xs.length / 2 * 3);
   for (let i = 0; i < xs.length / 2; i++) { const x = xs[i * 2], z = xs[i * 2 + 1]; pos[i * 3] = x; pos[i * 3 + 1] = terrainH(x, z); pos[i * 3 + 2] = z; }
@@ -69,12 +74,13 @@ function buildSnowSheet() {
         float tz = texture2D(trail, vSuv + vec2(0.0, texel.y)).r - texture2D(trail, vSuv - vec2(0.0, texel.y)).r;
         float gx = texture2D(trail, vSuv + vec2(texel.x * 4.0, 0.0)).g - texture2D(trail, vSuv - vec2(texel.x * 4.0, 0.0)).g;
         float gz = texture2D(trail, vSuv + vec2(0.0, texel.y * 4.0)).g - texture2D(trail, vSuv - vec2(0.0, texel.y * 4.0)).g;
-        vec3 c = mix(vec3(1.0), vec3(0.66, 0.76, 0.92), tr * 0.85);   // (trodden: packed down, blue in its shadow)
-        c *= 1.0 + clamp(tx * 1.6 + tz * 1.1, -0.5, 0.5) * 0.5;                 // (a print's walls: one lit, one shaded)
+        vec3 c = mix(vec3(1.0), vec3(0.42, 0.52, 0.72), clamp(tr * 1.3, 0.0, 1.0));   // (trodden: packed down, blue in its shadow)
+        c *= 1.0 + clamp(tx * 2.4 + tz * 1.8, -0.6, 0.6) * 0.7;                 // (a print's walls: one lit, one shaded)
         c = mix(c, vec3(1.0), clamp(length(vec2(tx, tz)) * 2.0 - tr, 0.0, 1.0) * 0.25);   // (the snow pushed up round it)
         c *= 1.0 + clamp((gx * 0.8 + gz * 0.6) * 3.0, -0.25, 0.12);             // (the drifts' slopes: shaded on one side)
         c *= 0.96 + 0.04 * sin(vSuv.x * 900.0) * sin(vSuv.y * 700.0);
-        diffuseColor.rgb = c;`);
+        diffuseColor.rgb = c;`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance *= 1.0 - 0.75 * clamp(texture2D(trail, vSuv).r * 1.3, 0.0, 1.0);   // (so a print's not lost in the glow)`);
   };
   const sheet = new THREE.Mesh(g, m);
   sheet.receiveShadow = true; sheet.frustumCulled = false; sheet.visible = false; sheet.userData.U = U;
@@ -82,6 +88,11 @@ function buildSnowSheet() {
 }
 const snowK = (x, z) => { if (!SNOW.data) return -1; const i = Math.floor((x - SNOW.x0) / SNOW_TEXEL), j = Math.floor((z - SNOW.z0) / SNOW_TEXEL); return i < 0 || j < 0 || i >= SNOW.W || j >= SNOW.D ? -1 : (j * SNOW.W + i) * 4; };
 // how deep the snow is at (x, z), drifts and tracks and all
+// how deep it lies there before anyone's trodden it (what you wade through)
+function snowFreshAt(x, z) {
+  const k = snowK(x, z); if (k < 0 || !SNOW.depth) return 0;
+  return SNOW.depth * (0.25 + 1.75 * SNOW.data[k + 1] / 255);
+}
 function snowDepthAt(x, z) {
   const k = snowK(x, z); if (k < 0 || !SNOW.depth) return 0;
   return SNOW.depth * (0.25 + 1.75 * SNOW.data[k + 1] / 255) * (1 - 0.85 * SNOW.data[k] / 255);
@@ -266,12 +277,14 @@ DISASTERS.blizzard = {
             if (pr.gone || pr.nailed || pr.held) continue;
             if (bottom(pr) < terrainH(pr.c.x, pr.c.z) + SNOW.depth * 2 + 0.05) stampSnow(pr.c.x, pr.c.z, Math.max(0.55, Math.max(pr.h.x, pr.h.z) * 1.15), 0.9);
           }
+          for (const pr of props) if (pr.gadget === 'lighter' && pr.lt === 2 && !pr.gone && Math.random() < 0.3) { const f = lighterFlame(pr); if (f.y < terrainH(f.x, f.z) + SNOW.depth * 2 + 1) stampSnow(f.x, f.z, 0.9, 1); }   // (a lit lighter melts it round it)
           for (const pr of props) if (pr.fire > 0 && !pr.gone && pr.c.y < terrainH(pr.c.x, pr.c.z) + 1.5 && Math.random() < 0.1) stampSnow(pr.c.x, pr.c.z, 1.6, 1);   // (a fire melts it)
         }
         if (SNOW.dirty && (upT -= dt) < 0) { upT = 0.08; SNOW.tex.needsUpdate = true; SNOW.dirty = false; }
         // wading through it: deep snow slows you right down (not up on what you've built)
-        const sd = onIsland(P.pos.x, P.pos.z) ? snowDepthAt(P.pos.x, P.pos.z) : 0;
-        SNOW.slow = sd && P.pos.y < terrainH(P.pos.x, P.pos.z) + 0.3 + sd ? clamp(sd / SNOW_MAX * 0.4, 0, 0.6) : 0;
+        // (the deeper it is, the slower: knee deep, a bit; up to your chest, a crawl; in a drift, hardly moving)
+        const sd = onIsland(P.pos.x, P.pos.z) ? snowFreshAt(P.pos.x, P.pos.z) : 0;
+        SNOW.slow = sd && P.pos.y < terrainH(P.pos.x, P.pos.z) + 0.3 + sd ? clamp(sd / SNOW_MAX * 0.6, 0, 0.82) : 0;
         // the wind howling
         if ((howlT -= dt) < 0) { howlT = rand(1.8, 3.2); if (k > 0.3) sfx('roar', hip().clone().addScaledVector(wind, -6), g ? 0.6 : 0.3); }
         // the cold: out in it, you freeze; by a big enough fire you warm up again

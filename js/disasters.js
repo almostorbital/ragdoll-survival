@@ -186,12 +186,12 @@ const boxTop = s => s.c.y + Math.abs(s.ax.y) * s.h.x + Math.abs(s.ay.y) * s.h.y 
 // ---------------------------------------------------------------- TSUNAMI
 DISASTERS.tsunami = {
   name: 'TSUNAMI', dur: 42,
-  prep: 'Build up high: a tower on top of a plateau. The flood covers nearly everything, even most plateaus, and it drags you out to sea.',
+  prep: 'Build up high: a tower on top of a plateau. The flood goes right over even the highest plateau, and it drags you out to sea.',
   make(r) {
-    // (there's always a way: the top of the highest plateau stays above it all, the wave and the flood. Get up
-    // there (climb the pillars in its cliff, or build your way up), or build a tower higher still)
+    // (the user's call: the flood goes over even the highest plateau, a couple of metres deep, so just getting up
+    // there isn't enough. A tower on top of it (3 or 4 m) stays above it all; or hover over it on fans)
     const safe = MESAS.length ? Math.max(...MESAS.map(M => terrainH(M.x, M.z))) : 6;
-    const a = r() * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a), H0 = Math.min(16 + r() * 2, safe - SEA.base - 0.9), FLOOD = Math.min(7.8 + r() * 0.6, safe - SEA.base - 2), salt = Math.floor(r() * 1000);
+    const a = r() * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a), H0 = safe - SEA.base + 2.6 + r() * 0.6, FLOOD = safe - SEA.base + 1.4 + r() * 0.4, salt = Math.floor(r() * 1000);
     let lastS = 1, roarT = 0;
     const passed = new Set();
     return {
@@ -334,6 +334,12 @@ DISASTERS.tornado = {
     };
   },
 };
+// (a colour part way from a to b, mixed as it looks, not as light adds up: so half way looks half way)
+function shadeHex(a, b, k) {
+  let o = 0;
+  for (const s of [16, 8, 0]) o |= Math.round(((a >> s) & 255) + (((b >> s) & 255) - ((a >> s) & 255)) * k) << s;
+  return o;
+}
 // one twister (S: how big; 1 is the usual)
 function makeTwister(r, S, idx) {
   const from = r() * Math.PI * 2, salt = r() * 100 + idx * 37;
@@ -357,39 +363,59 @@ function makeTwister(r, S, idx) {
         float s = fract(vUv.x * n + vUv.y * 2.5 - time * spd), band = step(0.45, s) * (1.0 - step(0.8, s));
         float s2 = fract(vUv.x * n * 2.0 - vUv.y * 1.5 - time * spd * 1.7), band2 = step(0.7, s2) * (1.0 - step(0.85, s2));   // (thin streaks the other way)
         float rim = 1.0 - vSide;   // (its edges, seen side on: darker and thicker, like an outline)
-        vec3 c = mix(c1, c2, band * 0.6 + rim * 0.6 + (1.0 - vUv.y) * 0.25);
+        vec3 c = mix(c1, c2, band * 0.7 + rim * 0.3 + (1.0 - vUv.y) * 0.15);
         c = mix(c, vec3(1.0), band2 * 0.25);
-        float a = op * (0.6 + 0.4 * band + rim * 0.6) * smoothstep(0.0, 0.06, vUv.y) * (1.0 - smoothstep(0.9, 1.0, vUv.y) * 0.6);
-        gl_FragColor = vec4(c, clamp(a, 0.0, 1.0)); }`,
-    transparent: true, side: THREE.DoubleSide, depthWrite: false,
+        gl_FragColor = vec4(c, 1.0); }`,
+    side: THREE.DoubleSide,   // (solid, not see-through: the user's call, a cartoon twister)
+  });
+  // (its outline: a dark shell just outside it, only its inside drawn, like everything else's outline)
+  const twLine = new THREE.ShaderMaterial({
+    uniforms: { time: twU.time, salt: twU.salt },
+    vertexShader: `uniform float time, salt;
+      void main() { vec3 p = position; float k = pow(max(p.y, 0.0) / ${TW_H.toFixed(1)}, 1.5) * 4.5;
+        p.x += sin(p.y * 0.09 + time * 0.7 + salt) * k; p.z += cos(p.y * 0.07 + time * 0.5 + salt) * k;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`,
+    fragmentShader: `void main() { gl_FragColor = vec4(0.12, 0.12, 0.15, 1.0); }`,
+    side: THREE.BackSide,
   });
   // [colour, its stripes, how solid, how fast its stripes go up, how many, its radius at the foot, how much it widens]
-  [[0x544e48, 0x2a2622, 0.95, 1.7, 5, 0.9, 9.5], [0xcfc6b8, 0x8a8276, 0.62, 1.15, 3, 1.6, 13.5]].forEach(([c1, c2, op, spd, n, r0, r1], k) => {
-    const pts = [];
-    for (let i = 0; i <= 22; i++) { const y = i / 22 * TW_H; pts.push(new THREE.Vector2(r0 + Math.pow(y / TW_H, 1.8) * r1 + 0.3 * Math.sin(y * 0.8 + k), y)); }
-    const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 48), twMat(c1, c2, op, spd, n));
-    m.renderOrder = 3 + k; m.frustumCulled = false; twister.add(m);
-  });
-  // (the skirt: a wide swirl of dust and debris whirling round its foot)
-  const sk = [];
-  for (let i = 0; i <= 8; i++) { const y = i / 8 * 4.5; sk.push(new THREE.Vector2(6.5 - Math.pow(i / 8, 0.6) * 4.2, y)); }
-  const skirt = new THREE.Mesh(new THREE.LatheGeometry(sk, 40), twMat(0xb8a07a, 0x7a6448, 0.55, 2.4, 6)); skirt.renderOrder = 5; skirt.frustumCulled = false; twister.add(skirt);
+  // (the funnel: a stack of grey rings, one over another, wide at the top and smaller and smaller down to the
+  // ground: the user's call. Each spins round (its light and dark stripes show it), tilts and sways a little,
+  // and follows the funnel's bend. Outlined, like everything)
+  const rOf = y => 0.9 + Math.pow(y / TW_H, 1.6) * 12.5;
+  const RINGS = [];
+  const NR = 24, gap = (TW_H - 2) / (NR - 1);
+  for (let i = 0; i < NR; i++) {
+    const y = 0.8 + i * gap, R0 = rOf(y), tube = Math.max(gap * 0.6, 0.3 + R0 * 0.1);   // (fat enough that each one touches the next: no gaps)
+    const g = new THREE.TorusGeometry(R0, tube, 10, Math.max(24, Math.round(R0 * 8))).rotateX(Math.PI / 2);
+    // (stripes round it, light and dark, so you can see it spin)
+    const pc = g.attributes.position, cc = new Float32Array(pc.count * 3);
+    for (let v = 0; v < pc.count; v++) { const a = Math.atan2(pc.getZ(v), pc.getX(v)), k = Math.sin(a * 6) > 0 ? 1 : 0.8; cc[v * 3] = k; cc[v * 3 + 1] = k; cc[v * 3 + 2] = k * 1.03; }
+    g.setAttribute('color', new THREE.BufferAttribute(cc, 3));
+    const sh = i / (NR - 1), m = outline(new THREE.Mesh(g, toonM({ color: col(shadeHex(0x2a2c33, 0xeef0f4, Math.pow(sh, 1.3))), vertexColors: true })), 0.12 + tube * 0.12);   // (dark at the bottom, lighter and lighter up to the top)
+    m.material.fog = false;   // (the haze far off would wash its dark bottom out pale)
+    m.castShadow = true; m.frustumCulled = false; twister.add(m);
+    RINGS.push({ m, y, sp: (3.2 - i / (NR - 1) * 1.6) * (i % 2 ? 1 : 1.15), wob: rand(0, 6.28) });
+  }
+  const _pb = V3();
+  function swirlPuffs(t, dt) {
+    for (const R of RINGS) {
+      bend(R.y, t, _pb);
+      R.m.position.set(_pb.x, R.y, _pb.z);
+      R.m.rotation.set(Math.sin(t * 1.4 + R.y * 0.2) * 0.02, R.m.rotation.y + dt * R.sp, Math.cos(t * 1.2 + R.y * 0.2) * 0.02, 'YXZ');   // (the slightest tilt: together, so they stay touching)
+    }
+  }
+  const skirt = new THREE.Group();   // (no skirt any more: kept so the rest still turns it)
   // (the storm cloud it hangs from: dark, flattened lumps, lightning flickering in it)
   const cap = new THREE.Group(), capM = toonM({ color: col(0x3e3a46), emissive: col(0xbfd8ff), emissiveIntensity: 0 });
   for (let i = 0; i < 12; i++) { const a = i / 12 * 6.28, d = i ? rand(8, 17) : 0, b = new THREE.Mesh(new THREE.IcosahedronGeometry(rand(6, 10), 1), capM); b.position.set(Math.cos(a) * d, rand(-1.5, 2), Math.sin(a) * d); b.scale.y = 0.45; cap.add(b); }
-  cap.position.y = TW_H; twister.add(cap);
-  // (wreckage: planks, boards and rocks whirling round it, at all heights)
-  const junk = [];
-  for (let i = 0; i < 26; i++) {
-    const kind = i % 4, g = kind === 0 ? new THREE.DodecahedronGeometry(rand(0.25, 0.55), 0) : kind === 3 ? new THREE.BoxGeometry(rand(0.9, 1.4), 0.08, rand(0.7, 1)) : new THREE.BoxGeometry(rand(0.8, 2), 0.1, 0.3);
-    const j = outline(new THREE.Mesh(g, toonM({ color: col(kind === 0 ? 0x8a8a8a : kind === 3 ? 0xa4b4c0 : 0x8a5a32) })), 0.03); twister.add(j);
-    junk.push({ m: j, y: rand(0.5, TW_H * 0.75), a: rand(0, 6.28), sp: rand(2, 4.5), spin: V3(rand(-7, 7), rand(-7, 7), rand(-7, 7)) });
-  }
+  cap.position.y = TW_H; cap.visible = false; twister.add(cap);   // (no clouds on it: the user's call)
+  const junk = [];   // (no wreckage whirling round it: the user's call)
   twister.scale.setScalar(S);
   const _bo = V3();
   scene.add(litter(twister));
   let roarT = 0, target = null, win = -1, boltT = rand(1, 3);
-  const R = 14 * S, GRAB = 4.2 * S, HIT = 7 * S, pace = S > 1 ? 0.85 : 1.15;
+  const R = Math.max(11, 14 * S), GRAB = Math.max(3.6, 4.2 * S), HIT = 7 * S, pace = S > 1 ? 0.85 : 1.15;
   return {
     update(t, dt) {
       // who it's after: everyone still in takes a turn of 11 seconds (the same on every computer)
@@ -398,7 +424,9 @@ function makeTwister(r, S, idx) {
       const tp = live.find(p => p.id === target);
       // (it gets faster: by the end, as fast as you can run. And at the end it goes back out to sea. The small
       // ones weave about, so they don't all end up on the same spot)
-      const off = S < 1 ? 5 : 0, oa = idx * 2.1 + t * 0.4;
+      // (the small ones keep a bit apart while they're a way off, then come straight at you: before, they kept 5 m
+      // off you and never got you)
+      const dT = tp ? Math.hypot(tp.pos.x - C.x, tp.pos.z - C.z) : 99, off = S < 1 ? 5 * clamp((dT - 6) / 10, 0, 1) : 0, oa = idx * 2.1 + t * 0.4;
       const want = t > 37 || !tp ? _o.set(ISLE_MID.x + Math.cos(from + 2) * 90, 0, ISLE_MID.z + Math.sin(from + 2) * 90) : _o.set(tp.pos.x + Math.cos(oa) * off, 0, tp.pos.z + Math.sin(oa) * off);
       const speed = (3.6 + 3.2 * ease(6, 34, t)) * pace + (t > 37 ? 6 : 0);
       _v.set(want.x - C.x, 0, want.z - C.z);
@@ -409,9 +437,9 @@ function makeTwister(r, S, idx) {
       twister.position.set(C.x, Math.max(SEA.level, gy) - 0.3, C.z);
       twU.time.value = t;
       bend(TW_H, t, _bo); cap.position.set(_bo.x, TW_H, _bo.z); cap.rotation.y += dt * 0.4;
-      skirt.rotation.y += dt * 3;
+      skirt.rotation.y += dt * 3; swirlPuffs(t, dt);
       // (lightning, flickering in the cloud)
-      if ((boltT -= dt) < 0) { boltT = rand(1.5, 4); capM.emissiveIntensity = 1; if (hip().distanceTo(C) < 60) LIGHT.flash = Math.max(LIGHT.flash, 0.4); }
+      if ((boltT -= dt) < 0) { boltT = rand(1.5, 4); }   // (no cloud, so no lightning in it)
       capM.emissiveIntensity = Math.max(0, capM.emissiveIntensity - dt * 5);
       for (const J of junk) {
         J.y += dt * J.sp * 0.6; if (J.y > TW_H * 0.8) J.y = 0.5; J.a += dt * (3.4 - J.y / TW_H * 1.5);
@@ -420,13 +448,11 @@ function makeTwister(r, S, idx) {
         J.m.rotation.x += J.spin.x * dt; J.m.rotation.y += J.spin.y * dt; J.m.rotation.z += J.spin.z * dt;
       }
       // (dust kicked up round its foot, spinning)
-      if (Math.random() < dt * 16 * S) { const a = rand(0, 6.28), rr = rand(2.5, 6) * S; fxPart('smoke', V3(C.x + Math.cos(a) * rr, Math.max(SEA.level, gy) + rand(0, 1.5), C.z + Math.sin(a) * rr), { life: rand(1.2, 2), s0: rand(1.5, 2.5) * S, s1: rand(4, 6) * S, vel: V3(-Math.sin(a) * 10 + Math.cos(a) * 2, rand(1, 3), Math.cos(a) * 10 + Math.sin(a) * 2), drag: 0.6, spin: 0, color: 0xb8a68a, c1: 0xd8ccb8, fade: true }); }
-      if (Math.random() < dt * 40) { const a = rand(0, 6.28), rr = rand(1, 5) * S; fxPart(Math.random() < 0.5 ? 'chunk' : 'puff', V3(C.x + Math.cos(a) * rr, gy + rand(0, 8) * S, C.z + Math.sin(a) * rr), { life: 0.8, vel: V3(-Math.sin(a) * 15, rand(3, 7), Math.cos(a) * 15), s0: rand(0.6, 1.5), s1: 0.3 }); }
       if ((roarT -= dt) < 0) { roarT = 0.45; sfx('roar', C, clamp(1 - hip().distanceTo(V3(C.x, hip().y, C.z)) / (40 * S), 0.08, 1) * Math.min(1, S)); }
       // you, on your feet: dragged in, and once it's close, it's got you (under a roof, it pulls less)
       if (ME.alive && !body.limp) {
         const d = Math.hypot(P.pos.x - C.x, P.pos.z - C.z), cover = roofOver(body.pos[0]) ? 0.15 : 1;
-        if (d < R && !P.seat) { _v.set(C.x - P.pos.x, 0, C.z - P.pos.z).normalize(); P.pos.addScaledVector(_v, (1 - d / R) * 5 * cover * dt); }
+        if (d < R && !P.seat) { _v.set(C.x - P.pos.x, 0, C.z - P.pos.z).normalize(); P.pos.addScaledVector(_v, (0.35 + (1 - d / R)) * 7 * cover * dt); }   // (hard to walk away from: nearly as fast as you can run, close in)
         if (cover === 1 && d < GRAB && !P.hang) { P.seat = null; goLimp(); releaseHands(); }
       }
       if (ME.alive && body.limp && Math.hypot(hip().x - C.x, hip().z - C.z) < GRAB) hurt(6 * dt * Math.max(1, S), 'the tornado');
@@ -443,9 +469,10 @@ function makeTwister(r, S, idx) {
       const ox = p.x - C.x, oz = p.z - C.z, d = Math.hypot(ox, oz);
       if (d > R || d < 1e-3) return;
       const f = 1 - d / R, y = (p.y - terrainH(C.x, C.z)) / S;
-      const tan = 22 * Math.min(1, d / (3 * S)) * Math.sqrt(f), inn = y > 11 ? -16 : 9 * f, up = d < GRAB ? 13 * (1 - y / 18) : 2.5 * f;
+      const tan = 40 * Math.min(1, d / (3 * S)) * Math.sqrt(f),   // (caught in it, you whirl round it fast)
+        inn = y > 11 ? -16 : 9 * f, up = d < GRAB ? 13 * (1 - y / 18) : 2.5 * f;
       _v.set((-oz / d) * tan - (ox / d) * inn, up, (ox / d) * tan - (oz / d) * inn);
-      const k = float > 0.5 ? 2 : 0.3;   // (limp: it takes you. On your feet: it tugs)
+      const k = float > 0.5 ? 2.6 : 0.3;   // (limp: it takes you. On your feet: it tugs)
       out.x += (_v.x - v.x) * k * f; out.y += (_v.y - v.y) * k * f + (float > 0.5 && d < GRAB ? G * 0.6 : 0); out.z += (_v.z - v.z) * k * f;
     },
   };

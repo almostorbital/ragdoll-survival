@@ -33,11 +33,19 @@ function hostRound() {
     setPhase(ROUND.n + 1, 'disaster', kinds, (trueRandom() * 2 ** 31) | 0, 0);
   } else if (ROUND.phase === 'disaster' && t > roundLength(ROUND.kinds)) {
     // the end: everyone still alive scores a point
-    for (const p of everyone()) if (p.alive) p.score++;
-    boardChanged();
+    // (straight onto the real scores: everyone() only hands out copies)
+    if (ME.alive) ME.score++;
+    if (NET.on) for (const [, p] of NET.peers) if (p.alive !== false) p.score = (p.score || 0) + 1;
+    if (NET.on) netSend({ t: 'board', b: everyone().map(p => [p.id, p.score]) });
     setPhase(ROUND.n, 'end', ROUND.kinds, ROUND.seed, 0);
   } else if (ROUND.phase === 'end' && t > PHASE_T.end) {
     setPhase(ROUND.n, 'calm', [], ROUND.seed, 0);
+  }
+  // (everyone's said they're ready: the disaster comes early, in 5 seconds)
+  if (ROUND.phase === 'calm' && calmLength() - t > 5.5 && everyone().every(p => p.me ? ME.ready : p.ref.ready)) {
+    ROUND.start = performance.now() - (calmLength() - 5) * 1000;
+    banner('EVERYONE\'S READY!', 'good');
+    if (NET.on) sendRound();
   }
   // (and every couple of seconds, the clock again: for anyone who's just joined, or whose clock has drifted)
   if (NET.on && (hostRound.t = (hostRound.t || 0) - 1 / 60) < 0) { hostRound.t = 2; sendRound(); }
@@ -63,6 +71,7 @@ function setPhase(n, phase, kinds, seed, el, next) {
   ROUND.start = performance.now() - el * 1000;
   if (next && next.length && next.join() !== ROUND.next.join()) { ROUND.next = next; if (!fresh && phase === 'calm') nextBanner(); }
   if (!fresh) return;   // (just the clock, again)
+  ME.ready = false; for (const [, p] of NET.peers) p.ready = false;   // (a new phase: no one's ready yet)
   const was = ROUND.phase;
   ROUND.n = n; ROUND.phase = phase; ROUND.kinds = kinds; ROUND.seed = seed;
   if (isHost() && NET.on) sendRound();
@@ -88,11 +97,20 @@ function setPhase(n, phase, kinds, seed, el, next) {
   ROUND.seen = true;
 }
 
+// ---------------------------------------------------------------- READY? While you're building, say you're
+// ready (V, or the button): once everyone has, the disaster comes early. Say it again to take it back
+function toggleReady() {
+  if (ROUND.phase !== 'calm' || !started) return;
+  ME.ready = !ME.ready; sfx('click');
+  if (NET.on) netSend({ t: 'ready', on: ME.ready ? 1 : 0 });
+}
+addEventListener('keydown', e => { if (e.code === 'KeyV' && !e.repeat && playing) toggleReady(); });
+document.getElementById('readyBtn').addEventListener('click', e => { e.stopPropagation(); toggleReady(); });
 // ---------------------------------------------------------------- everyone in the game (for the scoreboard)
 // (you, and everyone else online: see net.js)
 function everyone() {
-  const list = [{ id: ME.id, name: myName(), color: myColor(), score: ME.score, alive: ME.alive, me: true }];
-  if (NET.on) for (const [id, p] of NET.peers) list.push({ id, name: p.name || 'PLAYER', color: p.color, score: p.score || 0, alive: p.alive !== false, ref: p });
+  const list = [{ id: ME.id, name: myName(), color: myColor(), score: ME.score, alive: ME.alive, me: true, ready: ME.ready }];
+  if (NET.on) for (const [id, p] of NET.peers) list.push({ id, name: p.name || 'PLAYER', color: p.color, score: p.score || 0, alive: p.alive !== false, ref: p, ready: !!p.ready });
   return list;
 }
 // (the host keeps the scores, and tells everyone)
