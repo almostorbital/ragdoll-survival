@@ -189,6 +189,8 @@ function mudBody(rig, B, dt, sent) {
   }
   // your hat: it gets mud on it when your head, shoulders or chest go in the mud (lying in it, or falling in it
   // face first), and it comes off again in a few seconds
+  // (and paint, from the lobby's buckets: the same, but it stays on. See lobby.js)
+  if (rig.bonePaint) { const bp = rig.bonePaint.value; bp.fill(0); for (let i = 0; i < 13; i++) for (const k of MUD_BONES[i]) { const b = rig.boneIdx[k]; if (b >= 0 && rig.ptPaint[i] > bp[b]) bp[b] = rig.ptPaint[i]; } }
   if (rig.hatMud) rig.hatMud.value = Math.max(rig.hatMud.value - 0.1 * dt, pm[0], pm[1], pm[2], 0.85 * Math.max(pm[7], pm[8]));
 }
 function updateMud(dt) {

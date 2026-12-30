@@ -32,6 +32,8 @@ const PROP_FILES = ['models/props.glb', 'models/props2.glb', 'models/props3.glb'
 })(0);
 function loadRagdoll() { new THREE.GLTFLoader().load('models/ragdoll.glb', gltf => {
   playerRig = setupRig(gltf, myColor());
+  if (ROUND.phase === 'lobby') buildBunker();   // (the lobby: not for now. See lobby.js)
+  wearLook();   // (your look: see lobby.js)
   respawn();
   for (let i = 0; i < MAX_FIGHTERS; i++) loadFighter(i);
   loadZombies(); loadGhosts();
@@ -83,7 +85,7 @@ $('testBtn').onclick = () => {
   }
 };
 // (letting go of the mouse, with Esc, pauses; and so does Esc or P if the mouse wasn't locked)
-document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) pauseGame(); });
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !LOBBY.open) pauseGame(); });   // (not when your locker's open: see lobby.js)
 addEventListener('keydown', e => { if ((e.code === 'Escape' || e.code === 'KeyP') && playing && !document.pointerLockElement) pauseGame(); });
 addEventListener('blur', pauseGame);
 
@@ -126,6 +128,7 @@ function frame(now) {
       if (!body.limp) buildGoals(dt);
       else { body.k = 0; body.damp = 0; body.lift = 0; body.ramp = 0; }
     } else { body.limp = true; body.k = 0; body.damp = 0; body.lift = 0; body.ramp = 0; }
+    updateLobby(dt);   // (the bunker, before the first round: see lobby.js)
     updateWind(dt);
     netFrame(dt);   // (everyone else, online: see net.js)
     updateMud(dt);

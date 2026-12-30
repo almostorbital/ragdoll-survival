@@ -18,7 +18,7 @@ const NET = {
 const MAX_PLAYERS = 8;
 // everyone's colour, by their place in the room (the host's is the first)
 const PLAYER_COLORS = [0x2f7bff, 0xff4a4a, 0x2fcf6a, 0xffb52a, 0xa45cff, 0xff5fb0, 0x22c3e6, 0xf2f2f2];
-const myColor = () => PLAYER_COLORS[NET.slot % PLAYER_COLORS.length];
+const myColor = () => LOOK.c != null ? LOOK.c : PLAYER_COLORS[NET.slot % PLAYER_COLORS.length];   // (or the one you picked in your locker: see lobby.js)
 const r3 = v => Math.round(v * 1000) / 1000;
 // (send a message to everyone: the host sends it to all of them; anyone else sends it to the host, who
 // passes it on)
@@ -83,7 +83,7 @@ function peerStart() {
         conn.send(JSON.stringify({ t: 'welcome', id, slot, v: GAME_V }));
         addPeer(id, slot);
         // (tell the newcomer about everyone already here, and the round, and the scores)
-        for (const [pid, p] of NET.peers) if (pid !== id) conn.send(JSON.stringify({ t: 'look', f: pid, name: p.name, slot: p.slot }));
+        for (const [pid, p] of NET.peers) if (pid !== id) conn.send(JSON.stringify({ t: 'look', f: pid, name: p.name, slot: p.slot, c: p.lookC, h: p.hat, p: p.paint, pa: p.pa }));
         NET.lookSent = '';
         sendRound(); boardChanged();
         banner((NET.peers.get(id).name || 'SOMEONE') + ' JOINED!', 'good');
@@ -156,7 +156,7 @@ function addPeer(id, slot) {
   return p;
 }
 function setSlot(p, slot) {
-  p.slot = slot; p.color = PLAYER_COLORS[slot % PLAYER_COLORS.length];
+  p.slot = slot; p.color = p.lookC != null ? p.lookC : PLAYER_COLORS[slot % PLAYER_COLORS.length];
   if (p.F) p.F.rig.mesh.material.color.copy(col(p.color));
 }
 function removePeer(id) {
@@ -167,7 +167,7 @@ function removePeer(id) {
 }
 // their puppet (made when their first message about where they are arrives)
 function puppetOf(p) {
-  if (!p.F) { p.F = bringOn(p.color); if (p.F) p.F.id = p.id; p.lastS = 0; }
+  if (!p.F) { p.F = bringOn(p.color); if (p.F) { p.F.id = p.id; wearPeerLook(p); } p.lastS = 0; }
   return p.F;
 }
 
@@ -183,7 +183,7 @@ function netMessage(m) {
       return;
     }
     ME.id = m.id; NET.slot = m.slot; NET.ready = true; NET.lookSent = '';
-    if (playerRig) { playerRig.mesh.material.color.copy(col(myColor())); respawn(); }   // (not loaded yet: it'll be this colour when it is)
+    if (playerRig) { wearLook(); respawn(); }   // (not loaded yet: it'll be this colour when it is)
     if ($('youFace')) $('youFace').innerHTML = faceHTML(myColor());
     setNetStatus(`Connected to room <b>${ROOM}</b>! More friends can join at <b>${shareLink()}</b>`);
     banner('JOINED THE ISLAND!', 'good');
@@ -201,7 +201,8 @@ function netMessage(m) {
     return;
   }
   const p = addPeer(from, m.slot);
-  if (m.t === 'look') { p.name = cleanName(m.name) || 'PLAYER'; if (m.slot != null) setSlot(p, m.slot); }
+  if (m.t === 'look') { p.name = cleanName(m.name) || 'PLAYER'; p.lookC = typeof m.c === 'number' ? m.c : null; p.hat = HATS[m.h] ? m.h : 'none'; p.paint = typeof m.p === 'number' ? m.p : null; p.pa = Array.isArray(m.pa) ? m.pa : null; setSlot(p, m.slot != null ? m.slot : p.slot); wearPeerLook(p); }
+  else if (m.t === 'lobbyfx') lobbyFx(m.k, false);
   else if (m.t === 's') netState(p, m);
   else if (m.t === 'hit') {
     if (m.to !== ME.id || !ME.alive) return;
@@ -296,8 +297,8 @@ function netFrame(dt) {
       m: [P.mud || 0, ...playerRig.ptMud].map(v => Math.round(v * 100) / 100), r: r.length ? r : undefined,
       x: ME.alive ? undefined : 1, gone: playerRig.root.visible ? undefined : 1 });
   }
-  const look = JSON.stringify({ name: myName(), slot: NET.slot });
-  if (look !== NET.lookSent) { netSend({ t: 'look', name: myName(), slot: NET.slot }); NET.lookSent = look; }
+  const L = { name: myName(), slot: NET.slot, c: LOOK.c, h: LOOK.h, p: LOOK.p, pa: LOOK.pa.map(v => Math.round(v * 10) / 10) }, look = JSON.stringify(L);
+  if (look !== NET.lookSent) { netSend(Object.assign({ t: 'look' }, L)); NET.lookSent = look; }
 }
 
 // you hit someone: tell their computer (and show it here straight away)

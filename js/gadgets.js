@@ -384,6 +384,13 @@ function standUp(jump) {
   if (jump) P.vel.y += 5;
   P.pos.copy(seatTop(pr, _stp)).addScaledVector(pr.az, -0.4);
 }
+// (the button on what you're sitting on that you can reach from the seat: the nearest)
+function sitButton(pr) {
+  if (!pr.group) return null;
+  let best = null, bd = 3;
+  for (const o of pr.group.pieces) if (o.gadget === 'button' && !o.gone) { const d = o.c.distanceTo(pr.c); if (d < bd) { bd = d; best = o; } }
+  return best;
+}
 function sitting(dt) {
   const pr = P.seat;
   if (!pr || pr.gone || body.limp || !ME.alive) { P.seat = null; return false; }
@@ -396,10 +403,12 @@ function sitting(dt) {
   P.pos.copy(_stp); P.pos.y -= STAND[7].y * (body.size || 1); P.vel.set(0, 0, 0); P.onGround = true; P.swim = false; P.hang = false;
   for (const o of pr.group ? pr.group.pieces : [pr]) o.noBody = 0.2;   // (what you're sitting on doesn't knock you about)
   const flying = pr.group && pr.group.pieces.some(o => o.scrap.gadget === 'thruster');
-  P.hint = `${keyName(BINDS.build[0])}: ${flying ? 'fire! (and again to stop)' : 'set it off'} · ${flying ? 'WASD: steer · ' : ''}${keyName(BINDS.jump[0])}: get up`;
+  // (it goes off from a button welded on it, in reach of the seat: you press that. No button, no launch. The user's call)
+  const btn = sitButton(pr);
+  P.hint = (btn ? `${keyName(BINDS.build[0])}: press the button${flying ? ' (and again to stop)' : ''} · ` : (pr.group ? 'weld a button on in reach to set it off · ' : '')) + `${flying ? 'WASD: steer · ' : ''}${keyName(BINDS.jump[0])}: get up`;
   if (hit('jump')) { standUp(true); return false; }
   const fresh = P.sitFresh; P.sitFresh = false;
-  if (hit('build') && !fresh) trigger(pr, true);
+  if (hit('build') && !fresh && btn) trigger(btn, true);
   return true;
 }
 // sitting: legs out in front, knees bent over the edge
@@ -460,8 +469,7 @@ function pullLid(h, pr, hand, gap) {
   let a = at - shut; if (a < -Math.PI) a += Math.PI * 2;
   const was = pr.lidA || 0;
   pr.lidA = clamp(was + clamp(a - was, -0.12, 0.12), 0, 1.95);
-  // (and easier: shut, any pull on it at all opens it a bit more, whichever way your hand goes: the user's call)
-  if (!pr.lt) { const pull = lidTip(pr, _ld).distanceTo(hand); if (pull > 0.1) pr.lidA = Math.min(1.95, Math.max(pr.lidA, was + Math.min(0.09, pull * 0.3))); }
+  // (only your hand opens it: you swing the lid round its hinge yourself. The user's call)
   if (!pr.lt && pr.lidA > 1.25) { pr.lidA = 1.95; releaseHand(h); trigger(pr, true, true, { lt: 1 }); return; }   // (all the way open: it clicks open)
   if (pr.lt && pr.lidA < 0.25) { pr.lidA = 0; releaseHand(h); trigger(pr, true, true, { lt: 0 }); return; }      // (pushed shut: snap, and it's out)
   // (your hand stays on the lid's edge)

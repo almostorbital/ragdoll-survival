@@ -14,7 +14,8 @@
 // works out what happens to its own player, and says if they've died. Playing on your own, you're the host.
 'use strict';
 const ME = { id: 'H', hp: 100, alive: true, score: 0, cause: '', deadT: 0, hurtT: 0, lastVy: 0 };
-const ROUND = { n: 0, phase: 'calm', start: performance.now(), kinds: [], next: [], seed: 1, D: [], ended: false };
+const ROUND = { n: 0, phase: 'calm',   // (no lobby for now: straight onto the island. The user's call. 'lobby' starts you in it: see lobby.js)
+   start: performance.now(), kinds: [], next: [], seed: 1, D: [], ended: false };
 const PHASE_T = { calm: 120, first: 180, end: 6 };   // (seconds: 3 minutes to build before the first disaster, 2 between the rest)
 const calmLength = () => ROUND.n === 0 ? PHASE_T.first : PHASE_T.calm;
 const roundT = () => (performance.now() - ROUND.start) / 1000;   // (seconds into this phase)
@@ -25,6 +26,12 @@ const isHost = () => !NET.on || NET.host;
 function hostRound() {
   if (!isHost() || !ready) return;
   const t = roundT();
+  // (in the bunker: once everyone's pressed the big red button (or V), out you all go onto the island)
+  if (ROUND.phase === 'lobby') {
+    if (everyone().every(p => p.me ? ME.ready : p.ref.ready)) setPhase(0, 'calm', [], (trueRandom() * 2 ** 31) | 0, 0);
+    if (NET.on && (hostRound.t = (hostRound.t || 0) - 1 / 60) < 0) { hostRound.t = 2; sendRound(); }
+    return;
+  }
   // (in the calm, everyone's told what's coming next, so they can get ready for it)
   if (ROUND.phase === 'calm' && !ROUND.next.length) { ROUND.next = pickDisasters(ROUND.n + 1, ROUND.kinds); if (NET.on) sendRound(); }
   if (ROUND.phase === 'calm' && t > calmLength()) {
@@ -76,8 +83,10 @@ function setPhase(n, phase, kinds, seed, el, next) {
   ROUND.n = n; ROUND.phase = phase; ROUND.kinds = kinds; ROUND.seed = seed;
   if (isHost() && NET.on) sendRound();
   endDisasters();
-  if (phase === 'calm') {
+  if (phase === 'lobby') { comeBack(); respawn(); }   // (in the bunker: see lobby.js)
+  else if (phase === 'calm') {
     comeBack(); freshScrap();
+    if (was === 'lobby') { respawn(); slashBanner('TO THE ISLAND!', 'BUILD A SHELTER', 'win', 2); }   // (out of the bunker, onto the island)
     if (isHost()) ROUND.next = pickDisasters(n + 1, kinds);
     else if (!(next && next.length)) ROUND.next = [];
     if (isHost() && NET.on) sendRound();
@@ -100,7 +109,7 @@ function setPhase(n, phase, kinds, seed, el, next) {
 // ---------------------------------------------------------------- READY? While you're building, say you're
 // ready (V, or the button): once everyone has, the disaster comes early. Say it again to take it back
 function toggleReady() {
-  if (ROUND.phase !== 'calm' || !started) return;
+  if ((ROUND.phase !== 'calm' && ROUND.phase !== 'lobby') || !started) return;
   ME.ready = !ME.ready; sfx('click');
   if (NET.on) netSend({ t: 'ready', on: ME.ready ? 1 : 0 });
 }

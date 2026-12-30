@@ -90,18 +90,34 @@ function placeBase() {
 // a few concrete pillars sticking straight out of the side of each cliff, at different heights: something to
 // start building off (weld to them, like the base's pillars: they never come loose)
 function cliffPillars() {
-  const K = SCRAP_KINDS.find(K => K.name === 'pillar'), mat = baseMaterial(K);
+  // (a path of them up each plateau's cliff: a staircase winding round it, each a step higher than the last and
+  // just along from it, from the ground below right up to its top, so you can hop up from one to the next. The
+  // user's call)
+  const K = SCRAP_KINDS.find(K => K.name === 'pillar'), mat = baseMaterial(K), RISE = 0.75, GAP = 1.15;
   for (const M of MESAS) {
-    const a0 = rand(0, 6.28), n = 3;
-    for (let i = 0; i < n; i++) {
-      const a = a0 + i / n * Math.PI * 2 + rand(-0.4, 0.4), edge = mesaEdge(M, a);
-      const dir = V3(Math.cos(a), 0, Math.sin(a));
-      const gx = M.x + dir.x * (edge + 2.5), gz = M.z + dir.z * (edge + 2.5);
-      if (islandD(gx, gz) > -1) continue;   // (the cliff's right by the sea here: not this side)
-      const ground = terrainH(gx, gz), top = M.top != null ? M.top : terrainH(M.x, M.z);
-      const y = ground + 1.6 + (top - 1.2 - ground - 1.6) * (i + rand(0.1, 0.9)) / n;   // (one low, one middling, one high)
-      const out = edge + 0.3 + K.h / 2 - 1.3;   // (1.3 m of it buried in the rock)
-      const c = V3(M.x + dir.x * out, y, M.z + dir.z * out);
+    const top = M.top != null ? M.top : terrainH(M.x, M.z);
+    // (a start round it where every step's over open ground, lower than the step: not the sea, not a higher plateau)
+    let best = null;
+    for (let t = 0; t < 24 && !best; t++) {
+      const a0 = rand(0, 6.28), dir = rand(0, 1) < 0.5 ? 1 : -1, steps = [];
+      let a = a0, y = null, ok = true;
+      for (let i = 0; i < 40; i++) {
+        const edge = mesaEdge(M, a), gx = M.x + Math.cos(a) * (edge + 1.6), gz = M.z + Math.sin(a) * (edge + 1.6);
+        if (islandD(gx, gz) > -1) { ok = false; break; }
+        const ground = terrainH(gx, gz);
+        if (y == null) y = ground + 0.65;
+        if (ground > y - 0.5 || ground > top - 1.2) { ok = false; break; }
+        steps.push({ a, y, edge });
+        y += RISE;
+        if (y > top - 0.55) break;
+        a += dir * GAP / edge;
+      }
+      if (ok && steps.length && steps[steps.length - 1].y > top - 0.55 - RISE) best = steps;
+    }
+    if (!best) continue;
+    for (const st of best) {
+      const dir = V3(Math.cos(st.a), 0, Math.sin(st.a)), out = st.edge + 0.3 + K.h / 2 - 1.3;   // (1.3 m of it buried in the rock)
+      const c = V3(M.x + dir.x * out, st.y - K.w / 2, M.z + dir.z * out);   // (its top: the step)
       const pr = addCrate(c.x, 0, c.z, K.w, K.h, K.d, K.color, K.mass, K.name);
       pr.mesh.material = mat; pr.scrap = K; pr.fric = 0.9; pr.bounce = 0.05;
       placeBox(pr, c, new THREE.Quaternion().setFromUnitVectors(V3(0, 1, 0), dir));
@@ -481,13 +497,14 @@ function netUnnail(m) { const pr = props[m.i]; if (pr) unnail(pr, false, m.v ? V
 // tips it over, the mouse wheel moves it nearer or further. E welds it there. Let go and it drops.
 const BUILD = { ghost: null, canWeld: false, checkT: 0, failT: 0, pry: null, pryT: 0 };
 const CARRY = { pr: null, dist: 2, q: new THREE.Quaternion() };
-const _byq = new THREE.Quaternion(), _btq = new THREE.Quaternion(), _bcq = new THREE.Quaternion(), _bcc = V3(), _bcdir = V3(), _bcpt = V3(), _bup = V3(0, 1, 0), _brt = V3(1, 0, 0);
+const _ccax = V3(), _byq = new THREE.Quaternion(), _btq = new THREE.Quaternion(), _bcq = new THREE.Quaternion(), _bcc = V3(), _bcdir = V3(), _bcpt = V3(), _bup = V3(0, 1, 0), _brt = V3(1, 0, 0);
 const yawQ = (yaw, out) => out.setFromAxisAngle(_bup, yaw);
 function startCarry(pr) {
   if (CARRY.pr || pr.nailed || pr.gone) return false;
   CARRY.pr = pr; pr.held = true; pr.heldBy = playerBody; pr.netT = 0; wake(pr);
   boxFrame(pr);
   CARRY.dist = clamp(cam.look.distanceTo(pr.c), 1.3 + pr.rad * 0.6, 4.5);
+  CARRY.lift = 0;
   // (its turn is kept relative to the way you're facing, so it turns with you)
   CARRY.q.copy(yawQ(cam.yaw, _byq).invert()).multiply(pr.q);
   BUILD.checkT = 0;
@@ -500,7 +517,7 @@ function dropCarry() {
   pr.held = false; pr.heldBy = null; pr.lastBy = playerBody; pr.grace = 0.6; pr.noBody = 0.3; pr.sleep = false;
 }
 // (where you're putting it, moved out of anything it would sink into: other pieces, rocks, cliffs. It can touch
-// them, to be welded on, but not go inside them: the user's call)
+// them, to be welded on, but not go inside them. Not used any more: the user wanted pieces able to go into each other again)
 const _ccT = { c: V3(), ax: V3(), ay: V3(), az: V3(), h: V3(), rad: 0 }, _ccp = V3(), _ccpush = V3(), _ccn = V3(), _ccm = new THREE.Matrix4();
 function carryClear(pr, c, q) {
   const T = _ccT; T.c.copy(c); T.h.copy(pr.h); T.rad = pr.rad;
@@ -528,29 +545,40 @@ function carryClear(pr, c, q) {
   }
   c.copy(T.c);
 }
+// (the spot in front of your chest your hands hold a piece at: a bit higher or lower as you look up or down, or
+// lift it with the wheel)
+const _hsf = V3();
+function holdSpot(out, look) {
+  shoulderMid(body.pos, out).addScaledVector(fwdOf(cam.yaw, _hsf), 0.32);
+  out.y += -0.2 + look * 0.35 + (CARRY.lift || 0);
+  return out;
+}
 // one frame of carrying: it glides to where you're aiming
 function carry(dt) {
   const pr = CARRY.pr;
   if (hit('turn')) CARRY.q.premultiply(_btq.setFromAxisAngle(_bup, Math.PI / 4));
   if (hit('tilt')) CARRY.q.premultiply(_btq.setFromAxisAngle(_brt, Math.PI / 4));
-  if (mouse.wheel) { CARRY.dist = clamp(CARRY.dist - mouse.wheel * 0.25, 1.3 + pr.rad * 0.4, 5); mouse.wheel = 0; }
-  _bcdir.subVectors(cam.look, camera.position).normalize();
-  // (out along where you're looking, but it stops where that runs into the ground, a cliff or a rock: it sits
-  // against a cliff's face rather than jumping up to the top of it, the user's call)
-  const reachE = Math.abs(_bcdir.dot(pr.ax)) * pr.h.x + Math.abs(_bcdir.dot(pr.ay)) * pr.h.y + Math.abs(_bcdir.dot(pr.az)) * pr.h.z;
-  let far = CARRY.dist;
-  const rise = Math.max(cam.look.y, terrainH(cam.look.x, cam.look.z)) + 0.5;   // (ground higher than you: a cliff face. Flat ground it just slides along, as before)
-  for (let d = 0.3; d < CARRY.dist + reachE; d += 0.08) {
-    _bcc.copy(cam.look).addScaledVector(_bcdir, d);
-    const g = terrainH(_bcc.x, _bcc.z);
-    let into = _bcc.y < g - 0.05 && g > rise;
-    if (!into) for (const s of solids) if (!s.noGrab && Math.abs(s.c.x - _bcc.x) < s.rad && Math.abs(s.c.z - _bcc.z) < s.rad && obbContact(s, _bcc, 0) > 0) { into = true; break; }
-    if (into) { far = Math.min(far, Math.max(0.4, d - reachE)); break; }
-  }
-  _bcc.copy(cam.look).addScaledVector(_bcdir, far);
-  _bcc.y = Math.max(_bcc.y, terrainH(_bcc.x, _bcc.z) + 0.03);
+  // (the wheel: lift it higher or lower in your hands)
+  if (mouse.wheel) { CARRY.lift = clamp((CARRY.lift || 0) + mouse.wheel * 0.08, -0.5, 0.6); mouse.wheel = 0; }
   _bcq.copy(yawQ(cam.yaw, _byq)).multiply(CARRY.q);
-  carryClear(pr, _bcc, _bcq);
+  // (held in both hands, close in front of your chest: its near side just in front of you, a bit higher or lower
+  // as you look up or down. The user's call)
+  _bcdir.subVectors(cam.look, camera.position).normalize();
+  const look = clamp(_bcdir.y, -0.7, 0.7);
+  fwdOf(cam.yaw, _bcdir);
+  _bcpt.set(0, 1, 0).applyQuaternion(_bcq);
+  const ext = d => {   // (how far it reaches out from its middle, along d, turned as it'll be)
+    let e = 0;
+    _ccax.set(1, 0, 0).applyQuaternion(_bcq); e += Math.abs(d.dot(_ccax)) * pr.h.x;
+    _ccax.set(0, 1, 0).applyQuaternion(_bcq); e += Math.abs(d.dot(_ccax)) * pr.h.y;
+    _ccax.set(0, 0, 1).applyQuaternion(_bcq); e += Math.abs(d.dot(_ccax)) * pr.h.z;
+    return e;
+  };
+  // (where your hands hold it: just in front of your chest. Narrow, it sits between your hands; wide, like a plank
+  // held across, your hands hold its near edge and it sticks out in front)
+  holdSpot(_bcc, look);
+  if (ext(_ccax.set(Math.cos(cam.yaw), 0, -Math.sin(cam.yaw))) >= 0.3) _bcc.addScaledVector(_bcdir, ext(_bcdir) - 0.04);
+  _bcc.y = Math.max(_bcc.y, terrainH(_bcc.x, _bcc.z) + ext(_bup) + 0.03);
   const k = 1 - Math.exp(-16 * dt), keep = H / Math.max(dt, H);
   for (let i = 0; i < 8; i++) {
     _bcpt.copy(pr.local[i]).applyQuaternion(_bcq).add(_bcc);
@@ -559,9 +587,6 @@ function carry(dt) {
     was.lerpVectors(p, was, keep);   // (so it flies on at the speed it was going if you let go)
   }
   boxFrame(pr);
-  // (and where it's got to on the way, too: it doesn't cut through anything getting there)
-  _bcc.copy(pr.c); carryClear(pr, _bcc, pr.q);
-  if (_bcc.distanceToSquared(pr.c) > 1e-8) { _bcpt.subVectors(_bcc, pr.c); for (let i = 0; i < 8; i++) { pr.pts[i].add(_bcpt); pr.prev[i].add(_bcpt); } boxFrame(pr); }
   pr.noBody = 0.3;
 }
 
@@ -574,7 +599,7 @@ function updateBuild(dt) {
     const pr = CARRY.pr;
     if ((BUILD.checkT -= dt) < 0) { BUILD.checkT = 0.2; const T = touching(pr); BUILD.canWeld = T.ground || T.pieces.size > 0; }
     BUILD.failT -= dt;
-    let keys = `${keyName(BINDS.turn[0])}: spin · ${keyName(BINDS.tilt[0])}: tip over · ${typeof TOUCH !== 'undefined' && TOUCH.on ? 'NEAR / FAR' : 'wheel'}: nearer / further`;
+    let keys = `${keyName(BINDS.turn[0])}: spin · ${keyName(BINDS.tilt[0])}: tip over · ${typeof TOUCH !== 'undefined' && TOUCH.on ? 'NEAR / FAR' : 'wheel'}: higher / lower`;
     if (pr.gadget === 'bomb') {
       keys = pr.fuse > 0 ? 'THROW IT! (fling it and let go)' : `${keyName(BINDS.punch[0])}: light the fuse · ` + keys;
       if (hit('punch') && !(pr.fuse > 0)) lightFuse(pr, FUSE_T, true);

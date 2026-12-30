@@ -90,17 +90,25 @@ function setupRig(gltf, color = 0x2f7bff) {
   // splotches of mud, more of them the muddier that bone is (0 to 1, set by mudBody() in nature.js)
   const NB = mesh.skeleton.bones.length;
   RIG.boneMud = { value: new Float32Array(NB) }; RIG.ptMud = new Float32Array(13); RIG.boneIdx = {};
+  // (and paint, from the paint buckets in the lobby: the same blotches as the mud, in the bucket's colour. See lobby.js)
+  RIG.bonePaint = { value: new Float32Array(NB) }; RIG.ptPaint = new Float32Array(13); RIG.paintCol = { value: col(0xffffff) };
   for (const key in BONE_NAMES) RIG.boneIdx[key] = mesh.skeleton.bones.indexOf(RIG_FIND(mesh, BONE_NAMES[key]));
   const mudK = { value: k }, mudBase = { value: SOLE - 0.01 }, mudSpan = { value: 0.657 * RIG.legH };
   // (this rig's own mud, not whichever rig is RIG when the shader's finally built, the first time it's drawn:
   // otherwise everyone gets your mud)
-  const mudU = RIG.mudU, boneMud = RIG.boneMud, seed = mudSeed();
+  const mudU = RIG.mudU, boneMud = RIG.boneMud, seed = mudSeed(), bonePaint = RIG.bonePaint, paintCol = RIG.paintCol;
   mesh.material.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, { mudAmt: mudU, mudCol: { value: col(0x6e4a2c) }, mudK, mudBase, mudSpan, boneMud, mudSeed: seed });
-    sh.vertexShader = `uniform float mudK; uniform float boneMud[${NB}]; varying vec3 vMudP; varying float vMudB;\n` + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    Object.assign(sh.uniforms, { mudAmt: mudU, mudCol: { value: col(0x6e4a2c) }, mudK, mudBase, mudSpan, boneMud, mudSeed: seed, bonePaint, paintCol });
+    sh.vertexShader = `uniform float mudK; uniform float boneMud[${NB}]; uniform float bonePaint[${NB}]; varying vec3 vMudP; varying float vMudB; varying float vPaintB;\n` + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vMudP = position * mudK;
+      vPaintB = bonePaint[int(skinIndex.x)] * skinWeight.x + bonePaint[int(skinIndex.y)] * skinWeight.y + bonePaint[int(skinIndex.z)] * skinWeight.z + bonePaint[int(skinIndex.w)] * skinWeight.w;
       vMudB = boneMud[int(skinIndex.x)] * skinWeight.x + boneMud[int(skinIndex.y)] * skinWeight.y + boneMud[int(skinIndex.z)] * skinWeight.z + boneMud[int(skinIndex.w)] * skinWeight.w;`);
-    sh.fragmentShader = 'uniform float mudAmt, mudBase, mudSpan; uniform vec3 mudCol, mudSeed; varying vec3 vMudP; varying float vMudB;\n' + MUD_NOISE + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+    sh.fragmentShader = 'uniform float mudAmt, mudBase, mudSpan; uniform vec3 mudCol, mudSeed, paintCol; varying vec3 vMudP; varying float vMudB; varying float vPaintB;\n' + MUD_NOISE + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      if (vPaintB > 0.01) {
+        // (paint: blotches like the mud's, under it, so you can get mud on your paint)
+        float pb = mudNoise(vMudP * 8.0 + mudSeed + 37.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, paintCol, smoothstep(pb - 0.025, pb + 0.025, vPaintB * 1.15 - 0.05));
+      }
       if (mudAmt > 0.001) {
         // (the top edge of the mud: a ragged line, lumpy at a few sizes, with drips and gaps)
         float n = mudNoise(vMudP * 11.0 + mudSeed) - 0.5;

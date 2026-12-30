@@ -77,20 +77,20 @@ function updateUI(dt) {
   // the round: what's going on, and how long it's got left
   const t = roundT(), ph = ROUND.phase;
   const left = ph === 'calm' ? calmLength() - t : ph === 'disaster' ? roundLength(ROUND.kinds) - t : PHASE_T.end - t;
-  const what = ph === 'calm' ? (ROUND.next.length ? 'NEXT: ' + ROUND.next.map(k => DISASTERS[k].name).join(' + ') : 'NEXT DISASTER IN') : ph === 'disaster' ? ROUND.kinds.map(k => DISASTERS[k].name).join(' + ') : 'ROUND OVER';
+  const what = ph === 'lobby' ? 'IN THE LOBBY' : ph === 'calm' ? (ROUND.next.length ? 'NEXT: ' + ROUND.next.map(k => DISASTERS[k].name).join(' + ') : 'NEXT DISASTER IN') : ph === 'disaster' ? ROUND.kinds.map(k => DISASTERS[k].name).join(' + ') : 'ROUND OVER';
   $('roundName').textContent = what;
   const tip = '';   // (no tips on what's coming: you find out. The user's call)
   if ($('roundTip').textContent !== tip) $('roundTip').textContent = tip;
-  $('roundClock').textContent = clock(left);
-  $('roundNum').textContent = 'ROUND ' + (ph === 'calm' ? ROUND.n + 1 : ROUND.n);
+  $('roundClock').textContent = ph === 'lobby' ? '' : clock(left);
+  $('roundNum').textContent = ph === 'lobby' ? 'BEFORE ROUND 1' : 'ROUND ' + (ph === 'calm' ? ROUND.n + 1 : ROUND.n);
   $('round').className = ph;
   // (a few seconds before it starts: big numbers)
   const el = $('countdown'), n = ph === 'calm' && left <= 3.5 && left > 0 ? String(Math.ceil(left)) : '';
   if (el.textContent !== n) { el.textContent = n; el.className = 'num'; if (n) { bump(el, 'num'); sfx('tick'); } }
 
   // ready? (how many have said so: top left, while you're building)
-  $('readyBtn').style.display = ph === 'calm' ? 'block' : 'none';
-  if (ph === 'calm') {
+  $('readyBtn').style.display = ph === 'calm' || ph === 'lobby' ? 'block' : 'none';
+  if (ph === 'calm' || ph === 'lobby') {
     const all0 = everyone(), nr = all0.filter(p => p.ready).length, rb = $('readyBtn');
     const txt = ME.ready ? `READY ✔ (${nr}/${all0.length})` : `READY? PRESS ${'V'}` + (all0.length > 1 ? ` (${nr}/${all0.length})` : '');
     if (rb.textContent !== txt) rb.textContent = txt;
@@ -102,12 +102,12 @@ function updateUI(dt) {
   const all = everyone(), key = all.map(p => p.id + p.name + p.score + p.alive + p.color + p.ready).join('|');
   if (key !== UI.board) {
     UI.board = key;
-    $('players').innerHTML = all.sort((a, b) => b.score - a.score).map(p => `<div class="pl ${p.alive ? '' : 'out'} ${p.me ? 'me' : ''} ${ph === 'calm' && p.ready ? 'ready' : ''}">${faceHTML(p.color)}<span class="nm">${p.name}${p.me ? ' (YOU)' : ''}</span><b>${p.score}</b></div>`).join('');
+    $('players').innerHTML = all.sort((a, b) => b.score - a.score).map(p => `<div class="pl ${p.alive ? '' : 'out'} ${p.me ? 'me' : ''} ${(ph === 'calm' || ph === 'lobby') && p.ready ? 'ready' : ''}">${faceHTML(p.color)}<span class="nm">${p.name}${p.me ? ' (YOU)' : ''}</span><b>${p.score}</b></div>`).join('');
   }
 
   // out: what got you, and who you're watching
   const dm = $('deadMsg');
-  dm.style.display = !ME.alive && ph !== 'calm' && ME.deadT > 1 ? '' : 'none';
+  dm.style.display = 'none';   // (no card when you're out: the user's call)
   if (!ME.alive) dm.innerHTML = `<b>${ME.cause === 'late' ? 'YOU JOINED MID-DISASTER' : 'YOU\'RE OUT' + (ME.cause ? ': ' + ME.cause.toUpperCase() : '')}</b><span>${ME.cause === 'late' ? 'You\'re in from the next round' : 'Back in next round'}  ·  Free camera: mouse to look, WASD to fly, Space / C up and down, Shift faster</span>`;
 
   // what to do right now (and a warning when someone's dragging you)

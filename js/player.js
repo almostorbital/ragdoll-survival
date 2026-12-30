@@ -17,8 +17,8 @@ const goal = [];
 const WALK = 3.4, RUN = 6.5, JUMP = 7;
 
 function respawn() {
-  const [sx, sz, syaw] = spawnSpot();   // (online, the other player starts across the island: see net.js)
-  P.pos.set(sx, terrainH(sx, sz), sz); P.vel.set(0, 0, 0); P.yaw = syaw; cam.yaw = syaw; P.onGround = true; P.dmg = 0;
+  const [sx, sz, syaw] = inLobby() ? lobbySpot() : spawnSpot();   // (online, the other player starts across the island: see net.js. Before the first round: in the bunker, see lobby.js)
+  P.pos.set(sx, inLobby() ? BUNKER.y : terrainH(sx, sz), sz); P.vel.set(0, 0, 0); P.yaw = syaw; cam.yaw = syaw; P.onGround = true; P.dmg = 0;
   P.kick = null; P.swim = false;
   releaseHands();
   initBody(P.pos, P.yaw);
@@ -49,6 +49,7 @@ function updatePlayer(dt) {
   if (held('back')) _m.sub(_f);
   if (held('right')) _m.add(_r);
   if (held('left')) _m.sub(_r);
+  if (typeof LOBBY !== 'undefined' && LOBBY.open) _m.set(0, 0, 0);   // (changing your look at the locker: standing still. See lobby.js)
   const moving = _m.lengthSq() > 0;
   if (moving) _m.normalize();
   const heavy = heldMass() > 6 ? 0.55 : 1, ready = Math.min(1, B.ramp * 1.3);   // (wobbly just after getting up)
@@ -406,6 +407,7 @@ function buildGoals(dt) {
 
   swimPose(goal, dt);   // (treading water: see ocean.js)
   seatPose(goal);       // (sitting down: see gadgets.js)
+  holdPose(goal);       // (holding a piece: in both hands. See lobby.js)
   setTargets(goal, dt);
   // springs: off while limp, fading back in as you get up; a bit floppier in the air
   B.ramp = Math.min(1, B.ramp + dt / 0.9);
@@ -738,5 +740,7 @@ function updateCamera(dt) {
   const hit = raycaster.intersectObjects(solidMeshes)[0];
   const d = hit ? Math.max(0.4, hit.distance - 0.25) : cam.dist;
   camera.position.copy(cam.look).addScaledVector(_cd, d);
+  if (inLobby()) camera.position.y = Math.min(camera.position.y, BUNKER.y + BUNKER.H - 1.2);   // (in the lobby: never up over its walls, so you can't see out. See lobby.js)
   camera.lookAt(cam.look);
+  if (typeof lockerCam === 'function') lockerCam(dt);   // (at the locker: the camera comes round in front of you. See lobby.js)
 }

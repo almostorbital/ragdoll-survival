@@ -65,8 +65,9 @@ function updateSun(at) {
   // (snapped to the shadow map's pixels, so shadow edges don't shimmer as you move)
   const snap = 32 / 2048;
   const x = Math.round(at.x / snap) * snap, z = Math.round(at.z / snap) * snap;
-  sun.target.position.set(x, 0, z);
-  sun.position.set(x, 0, z).addScaledVector(SUN_DIR, 40);
+  const y = at.y > 40 ? at.y : 0;   // (up in the bunker: the shadows there too, so its roof keeps the sun off. See lobby.js)
+  sun.target.position.set(x, y, z);
+  sun.position.set(x, y, z).addScaledVector(SUN_DIR, 40);
 }
 
 // ---------------------------------------------------------------- the cartoon look
