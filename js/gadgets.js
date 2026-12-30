@@ -247,7 +247,7 @@ function pressButton(pr) {
 }
 function lightFuse(pr, t, mine) {
   if (pr.gone || (pr.fuse > 0 && pr.fuse <= t)) return;
-  pr.fuse = t;
+  pr.fuse = t; pr.fuse0 = Math.max(t, FUSE_T);   // (its fuse burns down from full: see updateFuseLook)
   if (mine && NET.on) netSend({ t: 'fuse', i: props.indexOf(pr), f: t });
   sfx('fuse', pr.c);
 }
@@ -300,9 +300,10 @@ function updateGadgets(dt) {
     const G = pr.scrap && pr.scrap.gadget;
     if (!G || pr.gone) continue;
     if (G === 'bomb') {
+      updateFuseLook(pr);
       if (pr.fuse > 0) {
         pr.fuse -= dt;
-        if (Math.random() < dt * 30) fxPart('ember', pr.c.clone().addScaledVector(pr.ay, pr.h.y + 0.08), { life: 0.25, vel: V3(rand(-1, 1), rand(1, 2), rand(-1, 1)).multiplyScalar(1.5), grav: 6, s0: 0.4, s1: 0.1, color: 0xffe07a });
+        if (Math.random() < dt * 30) fxPart('ember', fuseTip(pr, V3()), { life: 0.25, vel: V3(rand(-1, 1), rand(1, 2), rand(-1, 1)).multiplyScalar(1.5), grav: 6, s0: 0.4, s1: 0.1, color: 0xffe07a });
         if ((pr.tickT = (pr.tickT || 0) - dt) < 0) { pr.tickT = pr.fuse < 1 ? 0.15 : 0.4; if (hip().distanceTo(pr.c) < 25) sfx('tick'); }
         if (pr.fuse <= 0) { explode(pr, null, false); continue; }
       }

@@ -162,7 +162,7 @@ function endDisasters() {
   ROUND.D = [];
   clearLitter();
   // (back to a calm, sunny day)
-  SEA.level = SEA.base; SEA.ts = null; SEA.flow.set(0, 0, 0); SEA.waves = 1;
+  SEA.level = SEA.base; SEA.ts = null; SEA.noShore = false; SEA.flow.set(0, 0, 0); SEA.waves = 1;
   WIND.state = 'calm'; WIND.boost = 1; WIND.t = Infinity;
   LIGHT.want = 0; setRain(0);
 }
@@ -196,6 +196,7 @@ DISASTERS.tsunami = {
     const passed = new Set();
     return {
       update(t, dt) {
+        SEA.noShore = true;   // (no white foam at the land's edge, all through a tsunami: see ocean.js)
         // the sea pulls back...
         if (t < 8) { SEA.level = SEA.base - 2 * ease(0, 6, t); return; }
         SEA.level = SEA.base - 2 * (1 - ease(8, 11, t));
@@ -421,6 +422,23 @@ function makeTwister(r, S, idx) {
   twister.scale.setScalar(S);
   const _bo = V3();
   scene.add(litter(twister));
+  // (where it touches down on the sea: the water churned into a whirlpool round its foot, spinning, so it's in the
+  // water rather than sitting on top of it. The user's call)
+  const poolU = { t: { value: 0 } };
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(1, 56).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+    uniforms: poolU, transparent: true, depthWrite: false,
+    vertexShader: 'varying vec2 vP; void main() { vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform float t; varying vec2 vP;
+      void main() {
+        float r = length(vP), a = atan(vP.y, vP.x);
+        float sp = sin(a * 3.0 + r * 13.0 - t * 9.0) + 0.5 * sin(a * 5.0 - r * 7.0 - t * 6.0);
+        vec3 c = mix(vec3(0.05, 0.3, 0.55), vec3(0.9, 0.96, 1.0), step(0.95, sp));   // (dark churned water, white streaks spiralling in)
+        c = mix(c, vec3(0.9, 0.96, 1.0), 1.0 - smoothstep(0.0, 0.2, r));              // (white water right at its foot)
+        gl_FragColor = vec4(c, (1.0 - smoothstep(0.55, 1.0, r)) * 0.9);
+      }`,
+  }));
+  pool.renderOrder = 2; pool.frustumCulled = false; scene.add(litter(pool));
+  const _tg = V3();
   let roarT = 0, target = null, win = -1, boltT = rand(1, 3);
   const R = Math.max(11, 14 * S), GRAB = Math.max(3.6, 4.2 * S), HIT = 7 * S, pace = S > 1 ? 0.85 : 1.15;
   return {
@@ -441,7 +459,16 @@ function makeTwister(r, S, idx) {
       if (dist > 0.2) C.addScaledVector(_v, Math.min(dist, speed * dt) / dist);
       C.x += Math.sin(t * 1.3 + salt) * dt * 2; C.z += Math.cos(t * 1.1 + salt) * dt * 2;
       const gy = terrainH(C.x, C.z);
-      twister.position.set(C.x, Math.max(SEA.level, gy) - 0.3, C.z);
+      const wet = gy < SEA.level - 0.2;
+      twister.position.set(C.x, Math.max(SEA.level, gy) - (wet ? 0.9 : 0.4) * S, C.z);   // (its foot down in the water, or the dirt)
+      pool.visible = wet; poolU.t.value = t;
+      if (wet) { pool.position.set(C.x, waterH(C.x, C.z) + 0.06, C.z); pool.scale.setScalar(5.5 * S); }
+      // (and stuff thrown up round its foot as it spins: spray off the sea, dirt and grass off the land)
+      if (Math.random() < dt * (wet ? 45 : 18)) {
+        const a = rand(0, 6.28), rr = rand(0.6, 1.6) * S, x = C.x + Math.cos(a) * rr, z = C.z + Math.sin(a) * rr;
+        _tg.set(-Math.sin(a), 0, Math.cos(a)).multiplyScalar(rand(5, 9) * S).add(V3(Math.cos(a) * 2, rand(3, 7), Math.sin(a) * 2));
+        fxPart(wet ? 'drop' : 'chunk', V3(x, (wet ? waterH(x, z) : gy) + 0.2, z), { life: rand(0.6, 1.1), vel: _tg.clone(), grav: 9, s0: wet ? rand(1, 1.8) : rand(0.6, 1.2), s1: 0.2 });
+      }
       twU.time.value = t;
       bend(TW_H, t, _bo); cap.position.set(_bo.x, TW_H, _bo.z); cap.rotation.y += dt * 0.4;
       skirt.rotation.y += dt * 3; swirlPuffs(t, dt);

@@ -274,8 +274,32 @@ function propModel(K) {
       }
     }
   }
+  if (K.gadget === 'bomb') addFuse(mesh, K);
   scene.add(mesh);
   return mesh;
+}
+// (a bomb's fuse: a little cord curling up out of the end of the bundle. Lit, it burns down shorter and shorter
+// with the sparks at its tip. The user's call)
+const FUSE_SEGS = 14, FUSE_RAD = 6;
+function addFuse(mesh, K) {
+  const x0 = K.w / 2 - 0.03;
+  const path = new THREE.CatmullRomCurve3([V3(x0, 0.02, 0), V3(x0 + 0.1, 0.05, 0.01), V3(x0 + 0.16, 0.14, -0.02), V3(x0 + 0.15, 0.25, 0.02)]);
+  const geo = new THREE.TubeGeometry(path, FUSE_SEGS, 0.017, FUSE_RAD, false);
+  const f = outline(new THREE.Mesh(geo, toonM({ color: col(0xd8c08a) })), 0.008);
+  f.castShadow = true; mesh.add(f);
+  mesh.userData.fuse = f; mesh.userData.fusePath = path;
+}
+const _fzt = V3();
+function fuseTip(pr, out) {   // (where the end of its fuse is, burning down as it goes: in the world)
+  const M = pr.mesh.userData, k = pr.fuse > 0 ? clamp(pr.fuse / (pr.fuse0 || FUSE_T), 0.05, 1) : 1;
+  if (!M.fusePath) return out.copy(pr.c).addScaledVector(pr.ay, pr.h.y + 0.08);
+  M.fusePath.getPoint(k, out);
+  return pr.mesh.localToWorld(out);
+}
+function updateFuseLook(pr) {
+  const M = pr.mesh.userData; if (!M.fuse) return;
+  const k = pr.fuse > 0 ? clamp(pr.fuse / (pr.fuse0 || FUSE_T), 0.05, 1) : 1;
+  M.fuse.geometry.setDrawRange(0, Math.ceil(FUSE_SEGS * k) * FUSE_RAD * 6);
 }
 // (the models are in: swap every piece's plain box for its model)
 function keepModels(gltf) { gltf.scene.traverse(o => { if (o.parent === gltf.scene) PROP_MODELS[_pmKey(o.name)] = o; }); gltf.scene.updateMatrixWorld(true); }

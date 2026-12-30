@@ -125,7 +125,7 @@ function envAccel(p, v, float, out) {
 let oceanNear = null, oceanFar = null, heightTex = null;
 const OCEAN_U = {
   time: { value: 0 }, level: { value: SEA.base }, waves: { value: 1 },
-  tsOn: { value: 0 }, tsDir: { value: new THREE.Vector2(1, 0) }, tsFront: { value: 0 }, tsH: { value: 0 }, tsTail: { value: 0 }, tsFlood: { value: 0 },
+  tsOn: { value: 0 }, noShore: { value: 0 }, tsDir: { value: new THREE.Vector2(1, 0) }, tsFront: { value: 0 }, tsH: { value: 0 }, tsTail: { value: 0 }, tsFlood: { value: 0 },
   hTex: { value: null }, hMin: { value: new THREE.Vector2() }, hSize: { value: new THREE.Vector2(1, 1) },
   shallow: { value: col(0x5ff2dc) }, mid: { value: col(0x29a8ea) }, deep: { value: col(0x1877d6) }, foam: { value: col(0xffffff) }, dark: { value: 0 },
   sky: { value: col(0xbfe9ff) }, sunDir: { value: SUN_DIR.clone().normalize() },
@@ -150,6 +150,7 @@ const OCEAN_VS = `
     gl_Position = projectionMatrix * mv;
   }`;
 const OCEAN_FS = `
+  uniform float noShore;
   uniform float time, level, waves, dark, fogNear, fogFar, tsOn, tsFront, tsH, tsTail, tsFlood; uniform vec2 tsDir;
   uniform sampler2D hTex; uniform vec2 hMin, hSize;
   uniform vec3 shallow, mid, deep, foam, fogColor, sky, sunDir;
@@ -178,6 +179,9 @@ const OCEAN_FS = `
     float far = offEdge + 0.4 * sin(vW.x * 0.3 + time * 0.5) * sin(vW.z * 0.27 - time * 0.4);
     vec3 c = d < 1.2 + wob ? shallow : mid;
     c = mix(c, deep, step(3.0, far) * step(2.0, d));
+    // (under a tsunami's wave and its flood: just even sea, no shore bands or shore foam showing through it)
+    float tsK = smoothstep(0.6, 1.6, bump(vW.xz));
+    c = mix(c, mid, tsK);
     // (the swell's tops, a slightly lighter band)
     float h0 = surf(vW.xz);
     c = mix(c, mix(c, shallow, 0.35), step(0.1, h0 - level) * step(1.5, d));
@@ -188,10 +192,12 @@ const OCEAN_FS = `
     float dash = step(abs(fy), 0.035) * step(seg, 0.3) * step(0.6, fract(sin(row * 12.9898 + floor(q.x + row * 0.37) * 78.233) * 43758.5453));
     c = mix(c, foam, dash * 0.85 * step(1.0, d) * (1.0 - smoothstep(25.0, 55.0, vFog)));   // (only near: far off they'd just be speckle)
     // foam where it laps at the shore, and a second line just out from it
-    c = mix(c, foam, step(d, 0.16 + wob));
+    // (during a tsunami, none of this white at the land's edge: the user's call)
+    float shoreK = 1.0 - noShore;
+    c = mix(c, foam, step(d, 0.16 + wob) * shoreK);
     float ring = 0.5 + 0.12 * sin(time * 1.2) + wob;
-    c = mix(c, foam, step(abs(d - ring), 0.05));
-    // (and white water breaking at the foot of the cliffs, two lines of it)
+    c = mix(c, foam, step(abs(d - ring), 0.05) * shoreK);
+    // (and white water breaking at the foot of the cliffs, two lines of it: even in a tsunami, the user's call)
     float br = 0.55 + 0.35 * sin(vW.x * 1.3 + time * 2.0) * sin(vW.z * 1.1 - time * 1.6);
     c = mix(c, foam, step(offEdge, br) * step(0.001, offEdge));
     c = mix(c, foam, step(abs(offEdge - br - 0.5), 0.07) * step(0.001, offEdge));
@@ -243,7 +249,7 @@ function updateOcean(dt) {
   SEA.t += dt;
   const U = OCEAN_U, T = SEA.ts;
   U.time.value = SEA.t; U.level.value = SEA.level; U.waves.value = SEA.waves;
-  U.tsOn.value = T ? 1 : 0;
+  U.tsOn.value = T ? 1 : 0; U.noShore.value = SEA.noShore ? 1 : 0;
   if (T) { U.tsDir.value.set(T.dx, T.dz); U.tsFront.value = T.front; U.tsH.value = T.h; U.tsTail.value = T.tail; U.tsFlood.value = T.flood; }
 }
 
